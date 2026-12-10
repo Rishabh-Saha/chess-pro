@@ -1,0 +1,44 @@
+name: Refresh game reviews
+
+on:
+  schedule:
+    - cron: "7 * * * *"   # hourly; change to "7 */3 * * *" for every 3 hours or "7 6 * * *" for daily
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CHESS_USER: BongVoyage
+      STOCKFISH: /usr/games/stockfish
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Stockfish
+        run: sudo apt-get update && sudo apt-get install -y stockfish
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Review new games
+        run: python review.py --user "$CHESS_USER" --max-games 40 --out docs
+
+      - name: Commit updated reviews
+        run: |
+          git config user.name "review-bot"
+          git config user.email "review-bot@users.noreply.github.com"
+          git add docs/games.json
+          git diff --cached --quiet || (git commit -m "Update game reviews" && git push)

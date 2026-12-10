@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess game review</title>
+<meta name="claude:search" content="A chess game review page in the style of an online Game Review. Pick one of the most recent games, step through it on a board, and see an evaluation bar and graph, each move graded from best to blunder by Stockfish, the engine's better move as an arrow, accuracy per side, and a list of the biggest mistakes. Also known as a chess analysis board or post-game analysis.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout: game list | board with eval bar | review panel. Stacks to one column on phones. */
+:root{
+  --bg:#14171a; --panel:#1c2024; --line:#2b3035; --text:#e8e6df; --muted:#9aa1a6; --accent:#e2a93b;
+  --sq-light:#d8d2c0; --sq-dark:#7b8a8c;
+  --best:#5fa34d; --excellent:#8dbb4b; --good:#8f9a98; --inacc:#e3b341; --mistake:#e57d30; --blunder:#d84a40;
+  --display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif; --body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--body);font-size:15px;line-height:1.45}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body>
+<style>
+header.top{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;padding:14px 16px 4px;max-width:1280px;margin:0 auto}
+header.top h1{font-family:var(--display);font-size:22px;margin:0;letter-spacing:.2px}
+header.top span{color:var(--muted);font-size:13px}
+.app{display:grid;grid-template-columns:250px minmax(0,1fr) 330px;gap:16px;padding:12px 16px 28px;max-width:1280px;margin:0 auto;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px}
+@media (max-width:1020px){.app{grid-template-columns:minmax(0,1fr) 320px}.games{grid-column:1/-1;order:3}}
+@media (max-width:720px){.app{grid-template-columns:minmax(0,1fr)}.games{order:3}}
+</style>
+<header class="top"><h1>Game review</h1><span id="sub">Loading games…</span></header>
+<main class="app">
+  <section class="games card" aria-label="Games">
+    <h2 class="h">Recent games</h2>
+    <div id="gamelist" class="glist" role="listbox" aria-label="Recent games"></div>
+  </section>
+  <section class="center" aria-label="Board">
+    <div id="players-top" class="pl"></div>
+    <div class="boardwrap">
+      <div id="evalbar" class="evalbar" aria-label="Evaluation"><div id="evalfill" class="evalfill"></div><div id="evaltxt" class="evaltxt"></div></div>
+      <svg id="board" viewBox="0 0 800 800" role="img" aria-label="Chess board"></svg>
+    </div>
+    <div id="players-bot" class="pl"></div>
+    <div id="coach" class="coach card"></div>
+    <div class="nav">
+      <button id="b-start" title="Start (Home)">⏮</button>
+      <button id="b-prev" title="Previous (←)">◀</button>
+      <button id="b-next" title="Next (→)">▶</button>
+      <button id="b-end" title="End (End)">⏭</button>
+      <label class="chk"><input type="checkbox" id="c-arrow" checked> Better move</label>
+    </div>
+  </section>
+  <aside class="side" aria-label="Review">
+    <div class="card pad" id="summary"></div>
+    <div class="card pad"><h2 class="h">Evaluation</h2><svg id="graph" viewBox="0 0 600 130" preserveAspectRatio="none" role="img" aria-label="Evaluation graph"></svg></div>
+    <div class="card pad"><h2 class="h">Your key mistakes</h2><div id="moments"></div></div>
+    <div class="card pad"><h2 class="h">Moves</h2><div id="moves" class="moves"></div></div>
+  </aside>
+</main>
+<p class="foot" id="foot"></p>
+<style>
+.h{font-family:var(--display);font-size:14px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+.games{padding:12px;max-height:calc(100vh - 80px);overflow:auto}
+.games .h{padding:0 2px}
+.glist{display:flex;flex-direction:column;gap:6px}
+.g{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;align-items:center;text-align:left;background:transparent;border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer;width:100%}
+.g:hover{border-color:#41484e}
+.g[aria-selected="true"]{border-color:var(--accent);background:#23282c}
+.g .r{grid-row:1/3;font-family:var(--mono);font-weight:500;width:26px;height:26px;border-radius:6px;display:grid;place-items:center;font-size:13px;color:#10130f}
+.r.W{background:var(--best)}.r.L{background:var(--blunder)}.r.D{background:var(--good)}
+.g .o{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.g .a{font-family:var(--mono);font-size:13px;color:var(--text)}
+.g .m{grid-column:2/4;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.center{min-width:0}
+.pl{display:flex;justify-content:space-between;align-items:center;padding:6px 4px;font-size:14px;gap:8px}
+.pl b{font-weight:600}.pl .elo{color:var(--muted);font-family:var(--mono);font-size:13px;margin-left:6px}
+.pl .acc{font-family:var(--mono);font-size:13px;color:var(--muted)}
+.boardwrap{display:grid;grid-template-columns:26px minmax(0,1fr);gap:8px;align-items:stretch}
+.evalbar{position:relative;background:#0e1012;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.evalfill{position:absolute;left:0;right:0;background:#ece8dc;transition:height .25s}
+.evaltxt{position:absolute;left:0;right:0;font-family:var(--mono);font-size:10px;text-align:center;writing-mode:horizontal-tb;padding:2px 0}
+#board{width:100%;height:auto;display:block;border-radius:6px;touch-action:manipulation}
+.coach{margin-top:8px;padding:10px 12px;min-height:58px}
+.coach .t{display:flex;align-items:center;gap:8px;font-weight:600}
+.coach .t i{font-style:normal;display:inline-grid;place-items:center;min-width:24px;height:24px;border-radius:12px;padding:0 6px;font-family:var(--mono);font-size:12px;color:#14110a}
+.coach .d{color:var(--muted);font-size:13.5px;margin-top:3px}
+.coach .ln{display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:8px;align-items:baseline;margin-top:7px;font-size:13px}
+.coach .ln b{font-weight:600}
+.coach .ln .mono{font-family:var(--mono);overflow-wrap:anywhere}
+.coach .ln em{font-style:normal;color:var(--muted);font-family:var(--mono);font-size:12px;white-space:nowrap}
+.coach .dep{color:var(--muted);font-size:12px;margin-top:6px}
+.nav{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.nav button{background:var(--panel);border:1px solid var(--line);border-radius:8px;min-width:44px;height:38px;padding:0 12px;cursor:pointer}
+.nav button:hover{border-color:var(--accent)}
+.chk{margin-left:auto;color:var(--muted);font-size:13px;display:flex;gap:6px;align-items:center;cursor:pointer}
+.side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.pad{padding:12px}
+.sum{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sum .p{border:1px solid var(--line);border-radius:8px;padding:10px}
+.sum .p .n{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sum .p .big{font-family:var(--display);font-size:30px;font-weight:700;line-height:1.1;margin-top:2px}
+.sum .p .big small{font-size:14px;color:var(--muted);font-weight:600}
+.sum .you{border-color:var(--accent)}
+.cnt{margin-top:10px;display:grid;grid-template-columns:auto 1fr 1fr;gap:5px 10px;font-size:13px;align-items:center}
+.cnt .k{display:flex;align-items:center;gap:7px;color:var(--muted)}
+.cnt .k s{width:10px;height:10px;border-radius:50%;display:inline-block}
+.cnt .v{font-family:var(--mono);text-align:right}
+.cnt .hd{color:var(--muted);font-size:12px;text-align:right}
+#graph{width:100%;height:130px;display:block;cursor:pointer;border-radius:6px;background:#171a1d}
+.mom{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);padding:7px 2px;cursor:pointer}
+.mom:last-child{border-bottom:0}.mom:hover{background:#21262a}
+.mom .mn{font-family:var(--mono);font-size:13px}
+.mom .why{font-size:12.5px;color:var(--muted)}
+.mom .ls{font-family:var(--mono);font-size:12px}
+.none{color:var(--muted);font-size:13px}
+.moves{max-height:300px;overflow:auto;display:grid;grid-template-columns:34px 1fr 1fr;gap:2px 6px;font-family:var(--mono);font-size:13.5px}
+.moves .nn{color:var(--muted);padding:4px 0}
+.mv{display:flex;align-items:center;gap:6px;background:transparent;border:0;border-radius:5px;padding:4px 6px;cursor:pointer;text-align:left}
+.mv:hover{background:#262c30}.mv.cur{background:#34402f;outline:1px solid var(--accent)}
+.mv s{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.foot{max-width:1280px;margin:0 auto;padding:0 16px 24px;color:var(--muted);font-size:12.5px}
+@media (max-width:720px){.games{max-height:none}.moves{max-height:240px}}
+</style>
+<script>
+(function(){
+const CLS={best:{c:'var(--best)',b:'★',n:'Best move'},excellent:{c:'var(--excellent)',b:'',n:'Excellent'},good:{c:'var(--good)',b:'',n:'Good'},
+  inaccuracy:{c:'var(--inacc)',b:'?!',n:'Inaccuracy'},mistake:{c:'var(--mistake)',b:'?',n:'Mistake'},blunder:{c:'var(--blunder)',b:'??',n:'Blunder'}};
+const ORDER=['best','excellent','good','inaccuracy','mistake','blunder'];
+const GLYPH={K:'♚',Q:'♛',R:'♜',B:'♝',N:'♞',P:'♟'};
+const START='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const wp=cp=>50+50*(2/(1+Math.exp(-0.00368208*cp))-1);
+let D=null,gi=0,ply=0,flip=false,showArrow=true;
+
+function sideEval(e){ if(Math.abs(e)<15) return 'equal'; const s=e>0?'White':'Black'; if(Math.abs(e)>=1000) return s+' winning'; return s+' +'+(Math.abs(e)/100).toFixed(1); }
+function evalText(e){ if(Math.abs(e)>=1000) return e>0?'+10+':'−10+'; return (e>0?'+':e<0?'−':'')+Math.abs(e/100).toFixed(1); }
+function sqXY(sq){ let f=sq.charCodeAt(0)-97, r=parseInt(sq[1])-1; if(flip){f=7-f;r=7-r;} return [f*100+50,(7-r)*100+50]; }
+function userSide(g){return g.me}
+function outcome(g){ if(g.result==='1/2-1/2')return 'D'; const w=g.result==='1-0'; return (w===(g.me==='white'))?'W':'L'; }
+function opp(g){ return g.me==='white'?{n:g.black,e:g.black_elo}:{n:g.white,e:g.white_elo}; }
+function fenAt(g,p){ return p===0?START:g.plies[p-1].fen; }
+
+function drawBoard(){
+  const g=D.games[gi]; const fen=fenAt(g,ply).split(' ')[0];
+  const rows=fen.split('/'); let h='';
+  const last=ply>0?g.plies[ply-1]:null;
+  const from=last?last.uci.slice(0,2):null, to=last?last.uci.slice(2,4):null;
+  for(let r=0;r<8;r++)for(let f=0;f<8;f++){
+    const file=flip?7-f:f, rank=flip?r:7-r; const sq=String.fromCharCode(97+file)+(rank+1);
+    const dark=(file+rank)%2===0; let fill=dark?'var(--sq-dark)':'var(--sq-light)';
+    h+=`<rect x="${f*100}" y="${r*100}" width="100" height="100" fill="${fill}"/>`;
+    if(sq===from||sq===to) h+=`<rect x="${f*100}" y="${r*100}" width="100" height="100" fill="#e2c13b" opacity=".45"/>`;
+    if(f===0) h+=`<text x="6" y="${r*100+22}" font-size="20" font-family="IBM Plex Mono,monospace" fill="${dark?'#e8e4d6':'#5d6b6d'}">${rank+1}</text>`;
+    if(r===7) h+=`<text x="${f*100+92}" y="792" text-anchor="end" font-size="20" font-family="IBM Plex Mono,monospace" fill="${dark?'#e8e4d6':'#5d6b6d'}">${String.fromCharCode(97+file)}</text>`;
+  }
+  if(last&&last.cls!=='good'&&last.cls!=='excellent'){
+    const [cx,cy]=sqXY(to); const c=CLS[last.cls];
+    h+=`<g><circle cx="${cx+34}" cy="${cy-34}" r="23" fill="${c.c}" stroke="#14171a" stroke-width="3"/><text x="${cx+34}" y="${cy-26}" text-anchor="middle" font-size="${c.b.length>1?22:24}" font-weight="700" font-family="IBM Plex Mono,monospace" fill="#14110a">${c.b}</text></g>`;
+  }
+  // arrow with the engine's preferred move
+  if(showArrow&&last&&last.cls!=='best'){
+    const [x1,y1]=sqXY(last.best_uci.slice(0,2)), [x2,y2]=sqXY(last.best_uci.slice(2,4));
+    const dx=x2-x1, dy=y2-y1, L=Math.hypot(dx,dy)||1, ux=dx/L, uy=dy/L;
+    const ex=x2-ux*30, ey=y2-uy*30;
+    h+=`<g opacity=".85"><line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="var(--best)" stroke-width="18" stroke-linecap="round"/><polygon points="${x2},${y2} ${ex-uy*30},${ey+ux*30} ${ex+uy*30},${ey-ux*30}" fill="var(--best)"/></g>`;
+  }
+  // pieces
+  for(let r=0;r<8;r++){ let f=0; for(const ch of rows[r]){ if(/\d/.test(ch)){f+=+ch;continue;}
+      const white=ch===ch.toUpperCase(); const dr=flip?7-r:r, df=flip?7-f:f;
+      h+=`<text x="${df*100+50}" y="${dr*100+76}" text-anchor="middle" font-size="84" font-family="'Noto Sans Symbols 2','Segoe UI Symbol','DejaVu Sans',sans-serif" fill="${white?'#fbf8ee':'#191a1c'}" stroke="${white?'#1a1c1e':'#efe9d8'}" stroke-width="${white?2.2:1.4}" paint-order="stroke">${GLYPH[ch.toUpperCase()]}︎</text>`;
+      f++; } }
+  $('board').innerHTML=h;
+  // eval bar
+  const e=ply===0?g.start_eval:g.plies[ply-1].eval; const pct=wp(e);
+  const fill=$('evalfill'), txt=$('evaltxt');
+  fill.style.height=pct+'%'; fill.style.top=flip?'0':'auto'; fill.style.bottom=flip?'auto':'0';
+  txt.textContent=evalText(e).replace('+','').replace('−','-');
+  const whiteBig=pct>=50; const atBottom=!flip; // white fill sits at bottom unless flipped
+  txt.style.color=whiteBig?'#14171a':'#e8e6df';
+  txt.style[ (whiteBig===atBottom)?'bottom':'top' ]='0'; txt.style[ (whiteBig===atBottom)?'top':'bottom' ]='auto';
+  txt.style.background='transparent';
+}
+
+function players(){
+  const g=D.games[gi]; const you=g.me, other=you==='white'?'black':'white';
+  const top=other, bot=you; // the board is always turned so you are at the bottom
+  const mk=s=>{ const nm=s==='white'?g.white:g.black, el=s==='white'?g.white_elo:g.black_elo;
+    return `<span><b>${esc(nm)}</b><span class="elo">${esc(el||'')}</span>${s===you?' <span class="elo">(you)</span>':''}</span><span class="acc">${s} · ${g.accuracy[s]}% accuracy</span>`; };
+  $('players-top').innerHTML=mk(top); $('players-bot').innerHTML=mk(bot);
+}
+
+function coach(){
+  const g=D.games[gi]; const box=$('coach');
+  if(ply===0){ box.innerHTML=`<div class="t">Start position</div><div class="d">${esc(g.opening||'')}${g.termination?` · ${esc(g.termination)}`:''}. Use ← → to step through the game.</div>`; return; }
+  const p=g.plies[ply-1]; const c=CLS[p.cls]; const mn=Math.ceil(ply/2)+(p.side==='white'?'.':'…');
+  const who=p.side===g.me?'You':'Opponent';
+  let d='', extra='';
+  if(p.cls==='best') d='This was the engine\'s top choice.';
+  else if(p.why){
+    d=`Win chance dropped ${p.loss.toFixed(1)} points. ${esc(p.why.text)}`;
+    extra=`<div class="ln"><b style="color:var(--best)">Better</b><span class="mono">${esc(p.why.bl.join(' '))}</span><em>${sideEval(p.why.be)}</em></div>`+
+          `<div class="ln"><b style="color:${c.c}">Played</b><span class="mono">${esc(p.why.pl.join(' '))}</span><em>${sideEval(p.why.pe)}</em></div>`+
+          `<div class="dep">Checked at depth ${p.why.depth}. Lines are the engine's expected play.</div>`;
+  }
+  else d=`Better was <b>${esc(p.best)}</b>${p.pv&&p.pv.length>1?` (${esc(p.pv.join(' '))})`:''}. Win chance dropped ${p.loss.toFixed(1)} points.`;
+  box.innerHTML=`<div class="t"><i style="background:${c.c}">${c.b||'•'}</i>${who}: ${mn} ${esc(p.san)} <span style="color:var(--muted);font-weight:500">${c.n}</span></div><div class="d">${d}</div>${extra}`;
+}
+
+function summary(){
+  const g=D.games[gi]; const you=g.me, other=you==='white'?'black':'white';
+  const pc=s=>`<div class="p ${s===you?'you':''}"><div class="n">${esc(s==='white'?g.white:g.black)}${s===you?' (you)':''}</div><div class="big">${g.accuracy[s]}<small>%</small></div></div>`;
+  let h=`<h2 class="h">Accuracy</h2><div class="sum">${pc(you)}${pc(other)}</div><div class="cnt"><span></span><span class="hd">You</span><span class="hd">Opponent</span>`;
+  for(const k of ORDER){ h+=`<span class="k"><s style="background:${CLS[k].c}"></s>${CLS[k].n}</span><span class="v">${g.counts[you][k]}</span><span class="v">${g.counts[other][k]}</span>`; }
+  $('summary').innerHTML=h+'</div>';
+}
+
+function graph(){
+  const g=D.games[gi]; const n=g.plies.length; const W=600,H=130;
+  const vals=[wp(g.start_eval)].concat(g.plies.map(p=>wp(p.eval)));
+  const x=i=>n?i/n*W:0, y=v=>H-(v/100)*H;
+  let pts=vals.map((v,i)=>`${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+  let h=`<rect width="${W}" height="${H}" fill="#171a1d"/><path d="M0,${H} L${pts.join(' L')} L${W},${H} Z" fill="#e8e4d6" opacity=".9"/>`;
+  h+=`<line x1="0" x2="${W}" y1="${H/2}" y2="${H/2}" stroke="#6b7378" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`;
+  g.plies.forEach((p,i)=>{ if(p.side===g.me&&(p.cls==='mistake'||p.cls==='blunder')){ h+=`<circle cx="${x(i+1)}" cy="${y(vals[i+1])}" r="4.5" fill="${CLS[p.cls].c}" stroke="#14171a" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`; }});
+  h+=`<line id="gcur" x1="${x(ply)}" x2="${x(ply)}" y1="0" y2="${H}" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  $('graph').innerHTML=h;
+}
+function moveCursor(){ const g=D.games[gi],n=g.plies.length; const l=document.getElementById('gcur'); if(l){const X=n?ply/n*600:0; l.setAttribute('x1',X); l.setAttribute('x2',X);} }
+
+function moments(){
+  const g=D.games[gi]; const list=g.plies.map((p,i)=>({p,i})).filter(o=>o.p.side===g.me&&(o.p.cls==='mistake'||o.p.cls==='blunder')).sort((a,b)=>b.p.loss-a.p.loss).slice(0,6);
+  $('moments').innerHTML=list.length?list.map(o=>`<button class="mom" data-ply="${o.i+1}"><span class="mn">${Math.ceil((o.i+1)/2)}${o.p.side==='white'?'.':'…'} ${esc(o.p.san)}</span><span class="why" style="color:${CLS[o.p.cls].c}">${CLS[o.p.cls].n} · better ${esc(o.p.best)}</span><span class="ls">−${o.p.loss.toFixed(0)}</span></button>`).join(''):'<div class="none">No mistakes or blunders. Clean game.</div>';
+}
+
+function moveList(){
+  const g=D.games[gi]; let h='';
+  for(let i=0;i<g.plies.length;i+=2){
+    h+=`<span class="nn">${i/2+1}.</span>`;
+    for(let k=i;k<i+2;k++){ const p=g.plies[k]; h+=p?`<button class="mv" data-ply="${k+1}" id="mv${k+1}"><s style="background:${CLS[p.cls].c}"></s>${esc(p.san)}</button>`:'<span></span>'; }
+  }
+  $('moves').innerHTML=h;
+}
+function markCurrent(){
+  document.querySelectorAll('.mv.cur').forEach(e=>e.classList.remove('cur'));
+  const el=document.getElementById('mv'+ply); if(el){el.classList.add('cur'); const box=$('moves'); const t=el.offsetTop-box.offsetTop; if(t<box.scrollTop||t>box.scrollTop+box.clientHeight-30) box.scrollTop=t-60;}
+}
+
+function gameList(){
+  $('gamelist').innerHTML=D.games.map((g,i)=>{ const o=opp(g), res=outcome(g);
+    return `<button class="g" role="option" aria-selected="${i===gi}" data-g="${i}"><span class="r ${res}">${res}</span><span class="o">${esc(o.n)} <span style="color:var(--muted);font-weight:400">${esc(o.e||'')}</span></span><span class="a">${g.accuracy[g.me]}%</span><span class="m">${esc(g.opening||'Unknown opening')} · ${esc(g.date.slice(5,16))}</span></button>`; }).join('');
+}
+
+function render(full){ drawBoard(); coach(); markCurrent(); moveCursor(); }
+function selectGame(i){ gi=i; ply=0; flip=D.games[gi].me==='black'; gameList(); players(); summary(); graph(); moments(); moveList(); render(); }
+function go(p){ const n=D.games[gi].plies.length; ply=Math.max(0,Math.min(n,p)); render(); }
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-g],[data-ply]'); if(!t||!D) return;
+  if(t.dataset.g!==undefined) selectGame(+t.dataset.g); else go(+t.dataset.ply);
+});
+$('graph').addEventListener('click',e=>{ const r=e.currentTarget.getBoundingClientRect(); const n=D.games[gi].plies.length; go(Math.round((e.clientX-r.left)/r.width*n)); });
+$('b-start').onclick=()=>go(0); $('b-prev').onclick=()=>go(ply-1); $('b-next').onclick=()=>go(ply+1); $('b-end').onclick=()=>go(1e9);
+$('c-arrow').onchange=e=>{showArrow=e.target.checked; render();};
+document.addEventListener('keydown',e=>{ if(!D||e.target.tagName==='INPUT')return;
+  if(e.key==='ArrowLeft'){go(ply-1);e.preventDefault();} else if(e.key==='ArrowRight'){go(ply+1);e.preventDefault();}
+  else if(e.key==='Home'){go(0);} else if(e.key==='End'){go(1e9);} });
+
+fetch('games.json').then(r=>r.json()).then(d=>{
+  D=d; const w=d.games.filter(g=>outcome(g)==='W').length, l=d.games.filter(g=>outcome(g)==='L').length;
+  const avg=(d.games.reduce((s,g)=>s+g.accuracy[g.me],0)/d.games.length).toFixed(1);
+  $('sub').textContent=`${d.user} · last ${d.games.length} games · ${w}W ${l}L · average accuracy ${avg}%`;
+  $('foot').textContent=`Moves graded by Stockfish at depth 14, and re-checked at depth 20 when a move looks like a mistake. Accuracy and move grades use Lichess's win-chance formulas, so numbers differ from Chess.com's Game Review.${d.generated?' Updated '+d.generated+'.':''}`;
+  selectGame(0);
+}).catch(()=>{ $('sub').textContent='Could not load games.json. Reload the page.'; });
+})();
+</script>
+</body>
+</html>
