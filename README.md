@@ -37,3 +37,9 @@ Use `--pgn file.pgn` to review a local PGN file instead of fetching from Chess.c
 - Grades and accuracy use Lichess's win-chance formulas, so they differ from Chess.com's Game Review.
 - Games reviewed before the move to GitHub were analysed with Stockfish 11. New games use whichever Stockfish version the runner installs. Evaluations differ slightly between versions.
 - Bullet games are skipped.
+
+## Coaching notes (no AI, no cost)
+
+`coach.py` turns the engine lines already stored in `games.json` into plain-language notes. A note is written only when the position proves it: hanging pieces, ignored threats, forks, pins, back-rank mates, missed captures, forks and mates, miscounted exchanges, and thrown-away advantages. Anything else is labelled as a positional slip and falls back to the engine text. It runs on every game on every refresh (no extra engine time), so improving the rules in `coach.py` updates old games too.
+
+The page's "Your patterns" tab groups all mistakes by cause, with one habit to practise for each, and "Find the better move yourself" lets you retry a mistake on the board.

@@ -7,6 +7,7 @@ Writes DIR/games.json. Games already present in an existing games.json are reuse
 """
 import argparse, io, json, math, os, shutil, sys, time, urllib.request
 import chess, chess.engine, chess.pgn
+import coach
 
 SF = os.environ.get("STOCKFISH") or shutil.which("stockfish") or "/usr/games/stockfish"
 CAP = 1000
@@ -224,15 +225,16 @@ def main():
             gid = g.headers.get("Link", "").rsplit("/", 1)[-1]
             order.append(gid)
             if gid in old and old[gid].get("v") == VERSION:
-                games[gid] = old[gid]; continue
+                games[gid] = coach.annotate_game(old[gid]); continue
             if g.errors:
                 print("skip (parse errors)", gid, file=sys.stderr); order.pop(); continue
-            games[gid] = review(engine, g, a.user, a.depth)
+            games[gid] = coach.annotate_game(review(engine, g, a.user, a.depth))
             print(f"reviewed {len(games)}/{a.max_games} {gid}", file=sys.stderr, flush=True)
             json.dump(dict(user=a.user, engine=eng, generated=time.strftime("%b %d, %H:%M UTC", time.gmtime()), games=[games[i] for i in order if i in games] + [o for i, o in old.items() if i not in games and o.get("v") == VERSION]), open(path, "w"), separators=(",", ":"))
     finally:
         engine.quit()
     json.dump(dict(user=a.user, engine=eng, generated=time.strftime('%b %d, %H:%M UTC', time.gmtime()), games=[games[i] for i in order if i in games]), open(path, "w"), separators=(",", ":"))
+    json.dump({k: list(v) for k, v in coach.LESSONS.items()}, open(os.path.join(a.out, "lessons.json"), "w"), separators=(",", ":"))
     print("wrote", path, len(order), "games")
 
 

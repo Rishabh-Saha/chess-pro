@@ -52,6 +52,7 @@ header.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;padding:
 .g .a{font:500 13px var(--mono)}
 .g .m{grid-column:2/4;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gtoggle{display:none}
+.app[hidden]{display:none}
 
 /* board */
 .pl{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 2px}
@@ -141,7 +142,7 @@ header.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;padding:
 .mfoot b{color:var(--text);font:500 12px var(--mono)}
 
 /* lists */
-.mom{display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:10px;align-items:center;text-align:left;width:100%;min-height:44px;padding:9px 8px;border-radius:9px;border:1px solid transparent;background:transparent}
+.mom{display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:10px;align-items:center;text-align:left;width:100%;min-height:44px;padding:9px 8px;border-radius:9px;border:1px solid transparent;background:transparent}
 .mom:hover{background:var(--panel2)}
 .mom[aria-current="true"]{background:var(--panel2);border-color:var(--accent)}
 .mom .mn{font:500 14px var(--mono)}
@@ -157,6 +158,50 @@ header.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;padding:
 .mv s{width:8px;height:8px;border-radius:50%;flex:none}
 .foot{max-width:1560px;margin:0 auto;padding:0 28px 28px;color:var(--muted);font-size:12.5px}
 
+/* coaching */
+.tabs{display:flex;gap:6px;margin-left:8px}
+.tab{height:36px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:transparent;font-size:13.5px;font-weight:500;color:var(--muted)}
+.tab[aria-pressed="true"]{background:var(--panel2);color:var(--text);border-color:var(--accent)}
+.tagchip{display:inline-block;margin-top:14px;border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:12px;color:var(--text2)}
+.mtext+.mtext{margin-top:8px;color:var(--muted)}
+details.eng{margin-top:12px;font-size:13px;color:var(--muted)}
+details.eng summary{cursor:pointer;min-height:28px;display:flex;align-items:center}
+details.eng p{margin:6px 0 0}
+.try{margin-top:14px;width:100%;height:44px;border-radius:11px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-weight:600;font-size:14px}
+.try:hover{background:rgba(232,176,75,.1)}
+.pz{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.pz button{height:44px;padding:0 16px;border-radius:11px;border:1px solid var(--line);background:var(--panel2);font-size:14px;font-weight:500}
+.pz button.pri{background:var(--accent);border-color:var(--accent);color:#17120a;font-weight:600}
+.pzmsg{margin-top:14px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);font-size:14px}
+.pzmsg.ok{border-color:var(--best);background:rgba(111,191,92,.12)}
+.pzmsg.no{border-color:var(--mistake);background:rgba(240,138,60,.1)}
+.story ul{margin:0;padding:0 0 0 18px;display:flex;flex-direction:column;gap:8px;color:var(--text2);font-size:14px}
+.story li b{color:var(--text)}
+#patterns{max-width:1100px;margin:0 auto;padding:24px 28px 16px}
+#patterns[hidden]{display:none}
+#patterns h2.big{font-family:var(--display);font-size:22px;margin:0 0 6px}
+#patterns .lead{color:var(--muted);margin:0 0 20px}
+.habits{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:14px;margin-bottom:24px}
+.habit{padding:18px}
+.habit .hh{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.habit h3{margin:0;font-family:var(--display);font-size:18px}
+.habit .cnt{font:600 22px var(--mono);color:var(--accent)}
+.habit .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
+.habit .fix{margin:12px 0;padding:10px 12px;border-radius:10px;background:var(--panel2);font-size:14px}
+.habit .fix b{color:var(--accent)}
+.habit .ex{display:flex;flex-direction:column;gap:4px}
+.habit .ex button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;text-align:left;min-height:40px;align-items:center;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:transparent;font-size:13px}
+.habit .ex button:hover{border-color:var(--accent)}
+.habit .ex span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.habit .ex em{font:500 12.5px var(--mono);font-style:normal}
+.prow{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-bottom:24px}
+.plan ol{margin:0;padding:0 0 0 20px;display:flex;flex-direction:column;gap:10px;font-size:15px}
+table.ph{width:100%;border-collapse:collapse;font-size:13.5px}
+table.ph th{font-weight:500;color:var(--muted);text-align:right;padding:4px 6px;font-size:12px}
+table.ph th:first-child,table.ph td:first-child{text-align:left}
+table.ph td{padding:7px 6px;text-align:right;font-family:var(--mono);border-top:1px solid var(--line)}
+table.ph td:first-child{font-family:var(--body)}
+@media (max-width:820px){#patterns{padding:14px 16px}.habits{grid-template-columns:minmax(0,1fr)}.tabs{margin-left:0}}
 /* tablet: board + review, game picker collapses */
 @media (max-width:1180px){
   .app{grid-template-columns:minmax(0,1fr) minmax(340px,400px);padding:16px}
@@ -171,7 +216,7 @@ header.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;padding:
   .app{grid-template-columns:minmax(0,1fr);gap:14px;padding:12px 16px 24px}
   .center,.side{display:contents}
   .gtoggle{order:0}.games{order:0}
-  .b-board{order:1}.nav{order:2}.moment{order:3}.b-graph{order:4}.b-mist{order:5}.b-quality{order:6}.b-moves{order:7}
+  .b-board{order:1}.nav{order:2}.moment{order:3}.b-story{order:4}.b-graph{order:5}.b-mist{order:6}.b-quality{order:7}.b-moves{order:8}
   .evalbar{display:none}.evalh{display:block}
   .boardwrap{display:block}
   .nav{flex-wrap:nowrap}
@@ -203,6 +248,7 @@ header.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;padding:
 <body>
 <header class="top">
   <div class="ttl"><h1>Game review</h1><span id="user"></span></div>
+  <div class="tabs" role="group" aria-label="View"><button type="button" class="tab" id="t-review" aria-pressed="true">Game review</button><button type="button" class="tab" id="t-pat" aria-pressed="false">Your patterns</button></div>
   <div class="pills" id="pills"><span class="pill dim">Loading games…</span></div>
 </header>
 <main class="app">
@@ -247,10 +293,12 @@ header.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;padding:
 
   <aside class="side" aria-label="Review">
     <div class="card moment" id="moment"></div>
+    <div class="card pad story b-story" id="story"></div>
     <div class="card pad b-mist"><h2 class="h">Your key mistakes</h2><div id="moments"></div></div>
     <div class="card pad b-moves"><h2 class="h">Moves</h2><div id="moves" class="moves"></div></div>
   </aside>
 </main>
+<section id="patterns" hidden aria-label="Your patterns"></section>
 <p class="foot" id="foot"></p>
 <script>
 (function(){
@@ -270,7 +318,7 @@ const PC={
   q:{d:'M13 31L8.5 15 12 24.5 15.5 11.5 19 24 22.5 9 26 24 29.5 11.5 33 24.5 36.5 15 32 31z M12 31h21v3.5H12z M11 34.5h23V39H11z',d2:'',d3:'',d4:circ(8.5,13.8,2.2)+circ(15.5,10.3,2.2)+circ(22.5,7.8,2.2)+circ(29.5,10.3,2.2)+circ(36.5,13.8,2.2)},
   k:{d:'M20.5 4h4v3.2h3.4v3.8h-3.4v5h-4v-5h-3.4V7.2h3.4z M22.5 16C16.5 16 12.5 20 12.5 25C12.5 28 14 30 16 31.5L15 34.5H30L29 31.5C31 30 32.5 28 32.5 25C32.5 20 28.5 16 22.5 16Z M11.5 34.5h22V39h-22z',d2:'M13 25h19',d3:'',d4:''}
 };
-let D=null,gi=0,ply=0,flip=false,showArrow=true;
+let D=null,gi=0,ply=0,flip=false,showArrow=true,puz=null,LES={},view='review';
 const filt=new Set(['blunder','mistake']);
 
 function sideEval(e){ if(Math.abs(e)<15) return 'Equal'; const s=e>0?'White':'Black'; if(Math.abs(e)>=1000) return s+' winning'; return s+' +'+(Math.abs(e)/100).toFixed(1); }
@@ -284,14 +332,16 @@ function evBefore(g,i){ return i===1?g.start_eval:g.plies[i-2].eval; }
 function keys(){ const g=D.games[gi]; return g.plies.map((p,i)=>({p,i:i+1})).filter(o=>o.p.side===g.me&&filt.has(o.p.cls)); }
 
 function drawBoard(){
-  const g=D.games[gi]; const rows=fenAt(g,ply).split(' ')[0].split('/'); let h='<defs><filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="1" stdDeviation=".7" flood-opacity=".4"/></filter></defs>';
-  const last=ply>0?g.plies[ply-1]:null;
+  const g=D.games[gi]; const sp=puz?ply-1:ply; const rows=fenAt(g,sp).split(' ')[0].split('/'); let h='<defs><filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="1" stdDeviation=".7" flood-opacity=".4"/></filter></defs>';
+  const last=sp>0?g.plies[sp-1]:null;
   const from=last?last.uci.slice(0,2):null, to=last?last.uci.slice(2,4):null;
   for(let r=0;r<8;r++)for(let f=0;f<8;f++){
     const file=flip?7-f:f, rank=flip?r:7-r; const sq=String.fromCharCode(97+file)+(rank+1);
     const dark=(file+rank)%2===0;
     h+=`<rect x="${f*100}" y="${r*100}" width="100" height="100" fill="${dark?'var(--sq-dark)':'var(--sq-light)'}"/>`;
     if(sq===from||sq===to) h+=`<rect x="${f*100}" y="${r*100}" width="100" height="100" fill="#f2d44c" opacity=".45"/>`;
+    if(puz&&puz.sel===sq) h+=`<rect x="${f*100}" y="${r*100}" width="100" height="100" fill="#4aa3ff" opacity=".5"/>`;
+    if(puz&&puz.hint&&sq===puz.hint) h+=`<rect x="${f*100+4}" y="${r*100+4}" width="92" height="92" fill="none" stroke="var(--best)" stroke-width="8" rx="6"/>`;
     const lc=dark?'#e8e2cf':'#5f7568';
     if(f===0) h+=`<text x="6" y="${r*100+22}" font-size="20" font-family="IBM Plex Mono,monospace" fill="${lc}">${rank+1}</text>`;
     if(r===7) h+=`<text x="${f*100+94}" y="792" text-anchor="end" font-size="20" font-family="IBM Plex Mono,monospace" fill="${lc}">${String.fromCharCode(97+file)}</text>`;
@@ -304,17 +354,18 @@ function drawBoard(){
        (P.d2?`<path d="${P.d2}" fill="none" stroke="${line}" stroke-width="1.1" stroke-linecap="round"/>`:'')+
        (P.d3?`<path d="${P.d3}" fill="${line}"/>`:'')+`</g>`;
     f++; } }
-  if(showArrow&&last&&last.cls!=='best'&&last.best_uci){
-    const [x1,y1]=sqXY(last.best_uci.slice(0,2)), [x2,y2]=sqXY(last.best_uci.slice(2,4));
+  const arrowUci=puz?(puz.reveal?g.plies[ply-1].best_uci:null):(showArrow&&last&&last.cls!=='best'?last.best_uci:null);
+  if(arrowUci){
+    const [x1,y1]=sqXY(arrowUci.slice(0,2)), [x2,y2]=sqXY(arrowUci.slice(2,4));
     const L=Math.hypot(x2-x1,y2-y1)||1, ux=(x2-x1)/L, uy=(y2-y1)/L, ex=x2-ux*34, ey=y2-uy*34;
     h+=`<g opacity=".88"><line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="var(--best)" stroke-width="20" stroke-linecap="round"/><polygon points="${x2},${y2} ${ex-uy*32},${ey+ux*32} ${ex+uy*32},${ey-ux*32}" fill="var(--best)"/></g>`;
   }
-  if(last&&last.cls!=='good'&&last.cls!=='excellent'){
+  if(!puz&&last&&last.cls!=='good'&&last.cls!=='excellent'){
     const [cx,cy]=sqXY(to); const c=CLS[last.cls];
     h+=`<circle cx="${cx+34}" cy="${cy-34}" r="26" fill="${c.c}" stroke="#0f1215" stroke-width="4"/><text x="${cx+34}" y="${cy-25}" text-anchor="middle" font-size="${c.b.length>1?24:26}" font-weight="700" font-family="IBM Plex Mono,monospace" fill="#17120a">${c.b}</text>`;
   }
   $('board').innerHTML=h;
-  const e=ply===0?g.start_eval:g.plies[ply-1].eval; const pct=wp(e), whiteBig=pct>=50;
+  const e=sp===0?g.start_eval:g.plies[sp-1].eval; const pct=wp(e), whiteBig=pct>=50;
   const fill=$('evalfill'), txt=$('evaltxt');
   fill.style.height=pct+'%'; fill.style.top=flip?'0':'auto'; fill.style.bottom=flip?'auto':'0';
   txt.textContent=evalText(e).replace('+','').replace('−','-');
@@ -335,6 +386,7 @@ function players(){
 
 function momentCard(){
   const g=D.games[gi], box=$('moment'), ks=keys(); const n=g.plies.length;
+  if(puz){ puzzleCard(box); return; }
   const idx=ks.findIndex(k=>k.i===ply);
   const prev=[...ks].reverse().find(k=>k.i<ply), next=ks.find(k=>k.i>ply);
   let body='', color='var(--line)';
@@ -351,13 +403,97 @@ function momentCard(){
     if(p.cls==='best') body+=`<p class="mtext">This was the engine's top choice.</p>`;
     else if(p.why){
       const ln=(tag,col,arr,e)=>`<b style="color:${col}">${tag}</b><div class="mv-line">${arr.map(m=>`<span>${esc(m)}</span>`).join('')}</div><em>${sideEval(e)}</em>`;
-      body+=`<p class="mtext">${esc(p.why.text)}</p><div class="lines">${ln('Better','var(--best)',p.why.bl,p.why.be)}${ln('Played',c.c,p.why.pl,p.why.pe)}</div>`;
+      const co=p.coach, notes=co&&co.notes&&co.notes.length?co.notes:null;
+      body+=(notes?notes.map(t=>`<p class="mtext">${esc(t)}</p>`).join(''):`<p class="mtext">${esc(p.why.text)}</p>`);
+      if(co&&co.tag!=='other'&&LES[co.tag]) body+=`<span class="tagchip">Pattern: ${esc(LES[co.tag][0])}</span>`;
+      body+=`<div class="lines">${ln('Better','var(--best)',p.why.bl,p.why.be)}${ln('Played',c.c,p.why.pl,p.why.pe)}</div>`;
+      if(notes) body+=`<details class="eng"><summary>Engine detail</summary><p>${esc(p.why.text)}</p></details>`;
+      if(mine&&['inaccuracy','mistake','blunder'].includes(p.cls)) body+=`<button type="button" class="try" id="k-try">Find the better move yourself</button>`;
     } else body+=`<p class="mtext">Better was <b>${esc(p.best)}</b>${p.pv&&p.pv.length>1?` (${esc(p.pv.join(' '))})`:''}.</p>`;
     if(p.why) body+=`<div class="mfoot" style="margin:12px 0 -4px"><span>Checked at depth ${p.why.depth}. Lines are the engine's expected play.</span></div>`;
   }
   body+=`<div class="mnav"><div class="row"><button type="button" class="prev" id="k-prev" ${prev?'':'disabled'}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Previous</button><button type="button" class="next" id="k-next" ${next?'':'disabled'}>Next key moment<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div><div class="mfoot"><span>${ks.length?ks.length+' key moment'+(ks.length>1?'s':'')+' in this game':'No key moments with these filters'}</span><span class="keys">Keys: <b>N</b> next · <b>P</b> previous</span></div></div>`;
   box.style.borderTopColor=color; box.innerHTML=body;
 }
+
+function puzzleCard(box){
+  const g=D.games[gi], p=g.plies[ply-1], n=g.plies.length;
+  let msg='';
+  if(puz.status==='ok') msg=`<div class="pzmsg ok"><b>That's the engine's top move: ${esc(p.best)}.</b> ${p.coach&&p.coach.notes&&p.coach.notes[0]?esc(p.coach.notes[0]):''}</div>`;
+  else if(puz.status==='no') msg=`<div class="pzmsg no">Not the engine's top choice${puz.tries>=2?'. Stuck? Try the hint.':'. Try another move.'} Close alternatives can exist, but this one is what the engine prefers.</div>`;
+  else if(puz.status==='shown') msg=`<div class="pzmsg">The engine's top move was <b>${esc(p.best)}</b> (${esc(p.pv.join(' '))}).</div>`;
+  const done=puz.status==='ok'||puz.status==='shown';
+  box.style.borderTopColor='var(--accent)';
+  box.innerHTML=`<div class="mtop"><span>Find the better move</span><span>Move ${ply} of ${n}</span></div>
+  <div class="mmain"><div class="mname"><small>Your turn</small><div>${Math.ceil(ply/2)}${p.side==='white'?'.':'…'} ?</div></div></div>
+  <p class="mtext">The board is set to the position before your move. Click a piece, then its destination square.</p>${msg}
+  <div class="pz">${done?`<button type="button" class="pri" id="pz-exit">See what you played</button>`:`<button type="button" id="pz-hint">Hint</button><button type="button" id="pz-show">Show answer</button><button type="button" id="pz-exit">Cancel</button>`}</div>`;
+}
+function startPuzzle(){ puz={sel:null,status:null,tries:0,hint:null,reveal:false}; render(); }
+function boardClick(e){
+  if(!puz||puz.status==='ok'||puz.status==='shown') return;
+  const g=D.games[gi], p=g.plies[ply-1], r=$('board').getBoundingClientRect();
+  const f=Math.floor((e.clientX-r.left)/r.width*8), rw=Math.floor((e.clientY-r.top)/r.height*8);
+  if(f<0||f>7||rw<0||rw>7) return;
+  const file=flip?7-f:f, rank=flip?rw:7-rw, sq=String.fromCharCode(97+file)+(rank+1);
+  const rows=fenAt(g,ply-1).split(' ')[0].split('/'); const at={};
+  rows.forEach((row,ri)=>{let ff=0;for(const ch of row){ if(/\d/.test(ch)){ff+=+ch;continue;} at[String.fromCharCode(97+ff)+(8-ri)]=ch; ff++; }});
+  const mineP=q=>at[q]&&((at[q]===at[q].toUpperCase())===(g.me==='white'));
+  if(!puz.sel||mineP(sq)){ puz.sel=mineP(sq)?sq:null; puz.hint=null; render(); return; }
+  const uci=puz.sel+sq; puz.sel=null;
+  if(uci===p.best_uci.slice(0,4)){ puz.status='ok'; puz.reveal=true; }
+  else { puz.status='no'; puz.tries++; }
+  render();
+}
+
+const EVW=e=>e>=150?'clearly better':e>=50?'slightly better':e>-50?'equal':e>-150?'slightly worse':'clearly worse';
+function story(){
+  const g=D.games[gi], me=g.me, other=me==='white'?'black':'white', sg=me==='white'?1:-1, res=outcome(g);
+  const li=[`<li><b>${res==='W'?'You won':res==='L'?'You lost':'Draw'}</b>${g.termination?' · '+esc(g.termination):''}. Accuracy ${g.accuracy[me]}% against ${g.accuracy[other]}%.</li>`];
+  if(g.plies.length>=20){ const e=g.plies[19].eval*sg; li.push(`<li><b>Out of the opening</b> (after move 10) you were ${EVW(e)} (${evalText(e)}).</li>`); }
+  let peak=null; g.plies.forEach((p,i)=>{ const e=p.eval*sg; if(!peak||e>peak.e) peak={e,i:i+1}; });
+  if(peak&&peak.e>=200) li.push(`<li><b>Your best moment</b> was move ${Math.ceil(peak.i/2)} (${evalText(peak.e)})${res==='L'?', but the game was still lost':''}.</li>`);
+  const mine=g.plies.map((p,i)=>({p,i:i+1})).filter(o=>o.p.side===me&&o.p.loss>=10).sort((a,b)=>b.p.loss-a.p.loss)[0];
+  if(mine){ const note=mine.p.coach&&mine.p.coach.notes&&mine.p.coach.notes[0];
+    li.push(`<li><b>Biggest turning point:</b> <button type="button" class="mom" style="display:inline;min-height:0;padding:0;width:auto;border:0;color:var(--accent);text-decoration:underline" data-ply="${mine.i}">${esc(label(mine.p,mine.i))}</button>, a ${CLS[mine.p.cls].n.toLowerCase()} (−${mine.p.loss.toFixed(0)}).${note?' '+esc(note):''}</li>`); }
+  const ms=g.plies.filter(p=>p.side===me&&(p.cls==='mistake'||p.cls==='blunder')); 
+  if(ms.length>=2){ const c={}; ms.forEach(p=>{c[p.ph||'middlegame']=(c[p.ph||'middlegame']||0)+1}); const [ph,n]=Object.entries(c).sort((a,b)=>b[1]-a[1])[0]; li.push(`<li>${n} of your ${ms.length} mistakes and blunders came in the <b>${ph}</b>.</li>`); }
+  $('story').innerHTML=`<h2 class="h">How this game went</h2><ul>${li.join('')}</ul>`;
+}
+
+function patterns(){
+  const games=D.games, rows=[];
+  games.forEach((g,k)=>g.plies.forEach((p,i)=>{ if(p.side===g.me&&(p.cls==='mistake'||p.cls==='blunder')) rows.push({g,k,i:i+1,p,tag:(p.coach&&p.coach.tag)||'other'}); }));
+  const half=games.length/2, by={};
+  rows.forEach(r=>{ const o=by[r.tag]||(by[r.tag]={n:0,loss:0,ex:[],newer:0,older:0}); o.n++; o.loss+=r.p.loss; o.ex.push(r); r.k<half?o.newer++:o.older++; });
+  const total=rows.length, totalLoss=rows.reduce((a,r)=>a+r.p.loss,0);
+  const habits=Object.entries(by).filter(([t])=>t!=='other'&&t!=='bad_position').sort((a,b)=>b[1].loss-a[1].loss).slice(0,6);
+  const nh=Math.max(1,Math.floor(games.length/2)), no=Math.max(1,games.length-nh);
+  const card=([t,o])=>{ const L=LES[t]||[t,'']; const top=o.ex.sort((a,b)=>b.p.loss-a.p.loss).slice(0,3);
+    const a=o.newer/nh, b=o.older/no; const trend=games.length>=10?(a<b*0.75?'Improving: less often lately.':a>b*1.25?'Getting more frequent lately.':'About the same lately.'):'';
+    return `<article class="card habit"><div class="hh"><h3>${esc(L[0])}</h3><span class="cnt">${o.n}</span></div>
+    <div class="sub">${Math.round(o.n/total*100)}% of your mistakes · cost about ${Math.round(o.loss)} win-chance points${trend?' · '+trend:''}</div>
+    <div class="fix"><b>Habit to build:</b> ${esc(L[1])}</div>
+    <div class="ex">${top.map(r=>`<button type="button" data-go="${r.k},${r.i}"><span>vs ${esc(opp(r.g).n)} · ${esc(label(r.p,r.i))}</span><em style="color:${CLS[r.p.cls].c}">−${r.p.loss.toFixed(0)}</em></button>`).join('')}</div></article>`; };
+  const ph={opening:{m:0,x:0,l:0},middlegame:{m:0,x:0,l:0},endgame:{m:0,x:0,l:0}};
+  games.forEach(g=>g.plies.forEach(p=>{ if(p.side===g.me&&p.ph){ const o=ph[p.ph]; o.m++; o.l+=p.loss; if(p.cls==='mistake'||p.cls==='blunder') o.x++; }}));
+  const phRows=Object.entries(ph).map(([k,o])=>`<tr><td>${k[0].toUpperCase()+k.slice(1)}</td><td>${o.m}</td><td>${o.x}</td><td>${o.m?(o.x/o.m*100).toFixed(1):'0.0'}%</td><td>${o.m?(o.l/o.m).toFixed(1):'0.0'}</td></tr>`).join('');
+  const ops={}; games.forEach(g=>{ const k=(g.opening||'Unknown opening').replace(/\s\d.*$/,'').split(' ').slice(0,4).join(' '); const o=ops[k]||(ops[k]={n:0,W:0,L:0,D:0,acc:0}); o.n++; o[outcome(g)]++; o.acc+=g.accuracy[g.me]; });
+  const opRows=Object.entries(ops).sort((a,b)=>b[1].n-a[1].n).slice(0,6).map(([k,o])=>`<tr><td>${esc(k)}</td><td>${o.n}</td><td>${o.W}-${o.L}-${o.D}</td><td>${(o.acc/o.n).toFixed(1)}%</td></tr>`).join('');
+  const plan=habits.slice(0,2).map(([t])=>`<li><b>${esc(LES[t]?LES[t][0]:t)}.</b> ${esc(LES[t]?LES[t][1]:'')}</li>`).join('')+`<li><b>Review one game.</b> After each game, open your biggest mistake and use "Find the better move yourself" before reading the explanation.</li>`;
+  const other=(by.other?by.other.n:0), bad=(by.bad_position?by.bad_position.n:0);
+  $('patterns').innerHTML=`<h2 class="big">Your patterns</h2>
+  <p class="lead">Across your last ${games.length} games you made ${total} mistakes and blunders, costing about ${Math.round(totalLoss)} win-chance points. These are the repeating causes, found by checking each position for hanging pieces, forks, pins, missed captures and mates. Each habit below links to real examples.</p>
+  <div class="card pad plan" style="margin-bottom:24px"><h2 class="h">Your plan for the next games</h2><ol>${plan}</ol></div>
+  <div class="habits">${habits.map(card).join('')||'<p class="none">Not enough mistakes to find a pattern yet.</p>'}</div>
+  <div class="prow">
+    <div class="card pad"><h2 class="h">By phase of the game</h2><table class="ph"><thead><tr><th></th><th>Your moves</th><th>Mistakes</th><th>Rate</th><th>Avg loss</th></tr></thead><tbody>${phRows}</tbody></table><div class="note">Avg loss is win-chance points lost per move.</div></div>
+    <div class="card pad"><h2 class="h">Your openings</h2><table class="ph"><thead><tr><th></th><th>Games</th><th>W-L-D</th><th>Accuracy</th></tr></thead><tbody>${opRows}</tbody></table></div>
+  </div>
+  <p class="note">${other+bad} more mistakes had no clear tactical cause (${bad} came when you were already clearly worse), so they are not counted above.</p>`;
+}
+function setView(v){ view=v; $('patterns').hidden=v!=='patterns'; document.querySelector('main.app').hidden=v==='patterns';
+  $('t-review').setAttribute('aria-pressed',v==='review'); $('t-pat').setAttribute('aria-pressed',v==='patterns'); if(v==='patterns') patterns(); window.scrollTo(0,0); }
 
 function chips(){
   const g=D.games[gi]; const cnt=k=>g.plies.filter(p=>p.side===g.me&&p.cls===k).length;
@@ -414,22 +550,29 @@ function gameList(){
 
 function render(){ drawBoard(); momentCard(); markCurrent(); cursor(); moments(); }
 function selectGame(i){
-  gi=i; flip=D.games[gi].me==='black';
+  gi=i; puz=null; flip=D.games[gi].me==='black';
   const ks=keys(); ply=ks.length?ks[0].i:0;
-  gameList(); players(); chips(); quality(); graph(); moveList(); render();
+  gameList(); players(); chips(); quality(); graph(); moveList(); story(); render();
   $('games').classList.remove('open'); $('gtoggle').setAttribute('aria-expanded','false');
 }
-function go(p){ const n=D.games[gi].plies.length; ply=Math.max(0,Math.min(n,p)); render(); }
+function go(p){ puz=null; const n=D.games[gi].plies.length; ply=Math.max(0,Math.min(n,p)); render(); }
 function jump(dir){ const ks=keys(); const t=dir>0?ks.find(k=>k.i>ply):[...ks].reverse().find(k=>k.i<ply); if(t) go(t.i); }
 
 document.addEventListener('click',e=>{
   if(!D) return;
-  const t=e.target.closest('[data-g],[data-ply],[data-chip],#k-prev,#k-next'); if(!t) return;
+  const t=e.target.closest('[data-g],[data-ply],[data-chip],[data-go],#k-prev,#k-next,#k-try,#pz-hint,#pz-show,#pz-exit'); if(!t) return;
   if(t.dataset.g!==undefined) selectGame(+t.dataset.g);
   else if(t.dataset.chip){ const k=t.dataset.chip; filt.has(k)?filt.delete(k):filt.add(k); chips(); graph(); render(); }
+  else if(t.dataset.go){ const [k,i]=t.dataset.go.split(',').map(Number); setView('review'); selectGame(k); go(i); window.scrollTo(0,0); }
+  else if(t.id==='k-try') startPuzzle();
+  else if(t.id==='pz-hint'){ puz.hint=D.games[gi].plies[ply-1].best_uci.slice(0,2); render(); }
+  else if(t.id==='pz-show'){ puz.status='shown'; puz.reveal=true; render(); }
+  else if(t.id==='pz-exit'){ puz=null; render(); }
   else if(t.id==='k-prev') jump(-1); else if(t.id==='k-next') jump(1);
   else go(+t.dataset.ply);
 });
+$('board').addEventListener('click',boardClick);
+$('t-review').onclick=()=>setView('review'); $('t-pat').onclick=()=>setView('patterns');
 $('gtoggle').onclick=()=>{ const o=$('games').classList.toggle('open'); $('gtoggle').setAttribute('aria-expanded',o); };
 $('graph').addEventListener('click',e=>{ const r=e.currentTarget.getBoundingClientRect(); const n=D.games[gi].plies.length; go(Math.round((e.clientX-r.left)/r.width*n)); });
 $('b-start').onclick=()=>go(0); $('b-prev').onclick=()=>go(ply-1); $('b-next').onclick=()=>go(ply+1); $('b-end').onclick=()=>go(1e9);
@@ -440,8 +583,8 @@ document.addEventListener('keydown',e=>{ if(!D||e.target.tagName==='INPUT'||e.me
   else if(e.key==='n'||e.key==='N'){jump(1);} else if(e.key==='p'||e.key==='P'){jump(-1);} });
 let rz; window.addEventListener('resize',()=>{ clearTimeout(rz); rz=setTimeout(()=>{ if(D) graph(); },150); });
 
-fetch('games.json').then(r=>r.json()).then(d=>{
-  D=d; const c={W:0,L:0,D:0}; d.games.forEach(g=>c[outcome(g)]++);
+Promise.all([fetch('games.json').then(r=>r.json()),fetch('lessons.json').then(r=>r.json()).catch(()=>({}))]).then(([d,les])=>{
+  D=d; LES=les; const c={W:0,L:0,D:0}; d.games.forEach(g=>c[outcome(g)]++);
   const avg=(d.games.reduce((s,g)=>s+g.accuracy[g.me],0)/d.games.length).toFixed(1);
   $('user').textContent=d.user;
   $('pills').innerHTML=`<span class="pill">Last ${d.games.length} games</span><span class="pill">${c.W} W · ${c.L} L · ${c.D} D</span><span class="pill">Average accuracy <b>${avg}%</b></span>${d.generated?`<span class="pill dim">Updated ${esc(d.generated)}</span>`:''}`;
