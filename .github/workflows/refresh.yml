@@ -2,7 +2,7 @@ name: Refresh game reviews
 
 on:
   schedule:
-    - cron: "7 * * * *"   # hourly; change to "7 */3 * * *" for every 3 hours or "7 6 * * *" for daily
+    - cron: "*/15 * * * *"   # every 15 minutes (GitHub's scheduler can run late); "7 * * * *" = hourly
   workflow_dispatch:
 
 permissions:
@@ -19,6 +19,8 @@ jobs:
     env:
       CHESS_USER: BongVoyage
       STOCKFISH: /usr/games/stockfish
+      PAGE_URL: https://rishabh-saha.github.io/chess-pro/
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC || 'chess-review-58bed08bbd79' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -33,6 +35,9 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
+      - name: Remember current games
+        run: cp docs/games.json /tmp/games_before.json
+
       - name: Review new games
         run: python review.py --user "$CHESS_USER" --max-games 40 --out docs
 
@@ -42,3 +47,6 @@ jobs:
           git config user.email "review-bot@users.noreply.github.com"
           git add docs/games.json
           git diff --cached --quiet || (git commit -m "Update game reviews" && git push)
+
+      - name: Notify about new games
+        run: python notify.py /tmp/games_before.json docs/games.json "$PAGE_URL"

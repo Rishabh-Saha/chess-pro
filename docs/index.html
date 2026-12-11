@@ -446,7 +446,8 @@ fetch('games.json').then(r=>r.json()).then(d=>{
   $('user').textContent=d.user;
   $('pills').innerHTML=`<span class="pill">Last ${d.games.length} games</span><span class="pill">${c.W} W · ${c.L} L · ${c.D} D</span><span class="pill">Average accuracy <b>${avg}%</b></span>${d.generated?`<span class="pill dim">Updated ${esc(d.generated)}</span>`:''}`;
   $('foot').textContent="Moves graded by Stockfish at depth 14, and re-checked at depth 20 when a move looks like a mistake. Accuracy and move grades use Lichess's win-chance formulas, so numbers differ from Chess.com's Game Review.";
-  selectGame(0);
+  const want=new URLSearchParams(location.search).get('g'); const wi=want?d.games.findIndex(g=>g.id===want):-1;
+  selectGame(wi>=0?wi:0);
 }).catch(()=>{ $('pills').innerHTML='<span class="pill dim">Could not load games.json. Reload the page.</span>'; });
 })();
 </script>
