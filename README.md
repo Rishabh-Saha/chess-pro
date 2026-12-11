@@ -43,3 +43,5 @@ Use `--pgn file.pgn` to review a local PGN file instead of fetching from Chess.c
 `coach.py` turns the engine lines already stored in `games.json` into plain-language notes. A note is written only when the position proves it: hanging pieces, ignored threats, forks, pins, back-rank mates, missed captures, forks and mates, miscounted exchanges, and thrown-away advantages. Anything else is labelled as a positional slip and falls back to the engine text. It runs on every game on every refresh (no extra engine time), so improving the rules in `coach.py` updates old games too.
 
 The page's "Your patterns" tab groups all mistakes by cause, with one habit to practise for each, and "Find the better move yourself" lets you retry a mistake on the board.
+
+`data/book.json` (opening positions from the Lichess chess-openings dataset, CC0) powers the "Book move" label; rebuild it with `python build_book.py`. A "Miss" is a mistake or blunder made right after your opponent erred while you were clearly better. A mistake that hangs a piece worth 3 or more is upgraded to a blunder (the original grade is kept in `cls0`).

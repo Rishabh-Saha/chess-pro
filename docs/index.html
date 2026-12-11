@@ -304,6 +304,10 @@ table.ph td:first-child{font-family:var(--body)}
 (function(){
 const CLS={best:{c:'var(--best)',b:'★',n:'Best move'},excellent:{c:'var(--excellent)',b:'',n:'Excellent'},good:{c:'var(--good)',b:'',n:'Good'},
   inaccuracy:{c:'var(--inacc)',b:'?!',n:'Inaccuracy'},mistake:{c:'var(--mistake)',b:'?',n:'Mistake'},blunder:{c:'var(--blunder)',b:'??',n:'Blunder'}};
+const BOOKSVG='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17120a" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.5C5.5 4.5 9 4.5 12 6.5c3-2 6.5-2 9-1V19c-2.500-1-6-1-9 1-3-2-6.500-2-9-1z"/><path d="M12 6.500V20"/></svg>';
+function G(p){ if(p.book&&['best','excellent','good'].includes(p.cls)&&!p.miss) return {c:'#b9a07a',b:'',n:'Book move',book:true};
+  if(p.miss) return {c:'var(--mistake)',b:'×',n:'Miss'};
+  return CLS[p.cls]; }
 const ORDER=['best','excellent','good','inaccuracy','mistake','blunder'];
 const START='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const $=id=>document.getElementById(id);
@@ -360,8 +364,8 @@ function drawBoard(){
     const L=Math.hypot(x2-x1,y2-y1)||1, ux=(x2-x1)/L, uy=(y2-y1)/L, ex=x2-ux*34, ey=y2-uy*34;
     h+=`<g opacity=".88"><line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="var(--best)" stroke-width="20" stroke-linecap="round"/><polygon points="${x2},${y2} ${ex-uy*32},${ey+ux*32} ${ex+uy*32},${ey-ux*32}" fill="var(--best)"/></g>`;
   }
-  if(!puz&&last&&last.cls!=='good'&&last.cls!=='excellent'){
-    const [cx,cy]=sqXY(to); const c=CLS[last.cls];
+  if(!puz&&last&&last.cls!=='good'&&last.cls!=='excellent'&&!(last.book&&!last.miss)){
+    const [cx,cy]=sqXY(to); const c=G(last);
     h+=`<circle cx="${cx+34}" cy="${cy-34}" r="26" fill="${c.c}" stroke="#0f1215" stroke-width="4"/><text x="${cx+34}" y="${cy-25}" text-anchor="middle" font-size="${c.b.length>1?24:26}" font-weight="700" font-family="IBM Plex Mono,monospace" fill="#17120a">${c.b}</text>`;
   }
   $('board').innerHTML=h;
@@ -393,19 +397,21 @@ function momentCard(){
   if(ply===0){
     body=`<div class="mtop"><span>Start position</span><span>${n} moves</span></div><div class="mmain"><div class="mname"><div style="font-size:22px">${esc(g.opening||'Game start')}</div>${g.termination?`<small>${esc(g.termination)}</small>`:''}</div></div><p class="mtext">Step through the game with the arrows, or jump to your key moments below.</p>`;
   } else {
-    const p=g.plies[ply-1], c=CLS[p.cls]; color=c.c;
+    const p=g.plies[ply-1], c=G(p); color=c.c;
     const mine=p.side===g.me;
     body=`<div class="mtop"><span>${idx>=0?`Key moment <b>${idx+1} of ${ks.length}</b>`:'Move'}</span><span>Move ${ply} of ${n}</span></div>
-    <div class="mmain"><span class="mbadge" style="background:${c.c}" aria-hidden="true">${c.b||'•'}</span>
+    <div class="mmain"><span class="mbadge" style="background:${c.c}" aria-hidden="true">${c.book?BOOKSVG:(c.b||'•')}</span>
       <div class="mname"><small>${mine?'Your move':'Opponent\'s move'}</small><div>${esc(label(p,ply))}</div></div>
       <span class="mgrade" style="color:${c.c};border-color:${c.c};background:color-mix(in srgb,${c.c} 14%,transparent)">${c.n}</span></div>`;
-    if(p.loss>=0.1) body+=`<div class="mstats"><div><small>Win chance lost</small><span class="v" style="color:${c.c}">−${p.loss.toFixed(1)}</span></div><div><small>Eval swing</small><span class="v s">${sideEval(evBefore(g,ply))} → ${sideEval(p.eval)}</span></div></div>`;
-    if(p.cls==='best') body+=`<p class="mtext">This was the engine's top choice.</p>`;
+    if(c.book) body+=`<p class="mtext">Part of opening theory: <b>${esc(p.book_name||g.opening||'the opening')}</b>. Nothing to fix here.</p>`;
+    else if(p.loss>=0.1) body+=`<div class="mstats"><div><small>Win chance lost</small><span class="v" style="color:${c.c}">−${p.loss.toFixed(1)}</span></div><div><small>Eval swing</small><span class="v s">${sideEval(evBefore(g,ply))} → ${sideEval(p.eval)}</span></div></div>`;
+    if(c.book) {}
+    else if(p.cls==='best') body+=`<p class="mtext">This was the engine's top choice.</p>`;
     else if(p.why){
       const ln=(tag,col,arr,e)=>`<b style="color:${col}">${tag}</b><div class="mv-line">${arr.map(m=>`<span>${esc(m)}</span>`).join('')}</div><em>${sideEval(e)}</em>`;
       const co=p.coach, notes=co&&co.notes&&co.notes.length?co.notes:null;
-      body+=(notes?notes.map(t=>`<p class="mtext">${esc(t)}</p>`).join(''):`<p class="mtext">${esc(p.why.text)}</p>`);
-      if(co&&co.tag!=='other'&&LES[co.tag]) body+=`<span class="tagchip">Pattern: ${esc(LES[co.tag][0])}</span>`;
+      body+=(p.miss?`<p class="mtext"><b>Miss:</b> your opponent's last move was a mistake, and this move did not take advantage of it.</p>`:'')+(notes?notes.map(t=>`<p class="mtext">${esc(t)}</p>`).join(''):`<p class="mtext">${esc(p.why.text)}</p>`);
+      if(mine&&co&&co.tag!=='other'&&LES[co.tag]) body+=`<span class="tagchip">Pattern: ${esc(LES[co.tag][0])}</span>`;
       body+=`<div class="lines">${ln('Better','var(--best)',p.why.bl,p.why.be)}${ln('Played',c.c,p.why.pl,p.why.pe)}</div>`;
       if(notes) body+=`<details class="eng"><summary>Engine detail</summary><p>${esc(p.why.text)}</p></details>`;
       if(mine&&['inaccuracy','mistake','blunder'].includes(p.cls)) body+=`<button type="button" class="try" id="k-try">Find the better move yourself</button>`;
@@ -455,7 +461,7 @@ function story(){
   if(peak&&peak.e>=200) li.push(`<li><b>Your best moment</b> was move ${Math.ceil(peak.i/2)} (${evalText(peak.e)})${res==='L'?', but the game was still lost':''}.</li>`);
   const mine=g.plies.map((p,i)=>({p,i:i+1})).filter(o=>o.p.side===me&&o.p.loss>=10).sort((a,b)=>b.p.loss-a.p.loss)[0];
   if(mine){ const note=mine.p.coach&&mine.p.coach.notes&&mine.p.coach.notes[0];
-    li.push(`<li><b>Biggest turning point:</b> <button type="button" class="mom" style="display:inline;min-height:0;padding:0;width:auto;border:0;color:var(--accent);text-decoration:underline" data-ply="${mine.i}">${esc(label(mine.p,mine.i))}</button>, a ${CLS[mine.p.cls].n.toLowerCase()} (−${mine.p.loss.toFixed(0)}).${note?' '+esc(note):''}</li>`); }
+    li.push(`<li><b>Biggest turning point:</b> <button type="button" class="mom" style="display:inline;min-height:0;padding:0;width:auto;border:0;color:var(--accent);text-decoration:underline" data-ply="${mine.i}">${esc(label(mine.p,mine.i))}</button>, a ${G(mine.p).n.toLowerCase()} (−${mine.p.loss.toFixed(0)}).${note?' '+esc(note):''}</li>`); }
   const ms=g.plies.filter(p=>p.side===me&&(p.cls==='mistake'||p.cls==='blunder')); 
   if(ms.length>=2){ const c={}; ms.forEach(p=>{c[p.ph||'middlegame']=(c[p.ph||'middlegame']||0)+1}); const [ph,n]=Object.entries(c).sort((a,b)=>b[1]-a[1])[0]; li.push(`<li>${n} of your ${ms.length} mistakes and blunders came in the <b>${ph}</b>.</li>`); }
   $('story').innerHTML=`<h2 class="h">How this game went</h2><ul>${li.join('')}</ul>`;
@@ -483,7 +489,7 @@ function patterns(){
   const plan=habits.slice(0,2).map(([t])=>`<li><b>${esc(LES[t]?LES[t][0]:t)}.</b> ${esc(LES[t]?LES[t][1]:'')}</li>`).join('')+`<li><b>Review one game.</b> After each game, open your biggest mistake and use "Find the better move yourself" before reading the explanation.</li>`;
   const other=(by.other?by.other.n:0), bad=(by.bad_position?by.bad_position.n:0);
   $('patterns').innerHTML=`<h2 class="big">Your patterns</h2>
-  <p class="lead">Across your last ${games.length} games you made ${total} mistakes and blunders, costing about ${Math.round(totalLoss)} win-chance points. These are the repeating causes, found by checking each position for hanging pieces, forks, pins, missed captures and mates. Each habit below links to real examples.</p>
+  <p class="lead">Across your last ${games.length} games you made ${total} mistakes and blunders, costing about ${Math.round(totalLoss)} win-chance points. These are the repeating causes, found by checking each position for hanging pieces, forks, pins, missed captures and mates. Each habit below links to real examples.${rows.filter(r=>r.p.miss).length?` ${rows.filter(r=>r.p.miss).length} of them were misses: chances to punish an opponent's mistake that you did not take.`:''}</p>
   <div class="card pad plan" style="margin-bottom:24px"><h2 class="h">Your plan for the next games</h2><ol>${plan}</ol></div>
   <div class="habits">${habits.map(card).join('')||'<p class="none">Not enough mistakes to find a pattern yet.</p>'}</div>
   <div class="prow">
@@ -524,14 +530,14 @@ function cursor(){ const n=D.games[gi].plies.length; $('gcur').style.left=(n?ply
 
 function moments(){
   const g=D.games[gi]; const list=keys().sort((a,b)=>b.p.loss-a.p.loss).slice(0,8);
-  $('moments').innerHTML=list.length?list.map(o=>`<button type="button" class="mom" data-ply="${o.i}" ${o.i===ply?'aria-current="true"':''}><span class="mn">${esc(label(o.p,o.i))}</span><span class="why"><b style="color:${CLS[o.p.cls].c}">${CLS[o.p.cls].n}</b> · better ${esc(o.p.best)}</span><span class="ls" style="color:${CLS[o.p.cls].c}">−${o.p.loss.toFixed(0)}</span></button>`).join(''):'<div class="none">No mistakes or blunders. Clean game.</div>';
+  $('moments').innerHTML=list.length?list.map(o=>`<button type="button" class="mom" data-ply="${o.i}" ${o.i===ply?'aria-current="true"':''}><span class="mn">${esc(label(o.p,o.i))}</span><span class="why"><b style="color:${G(o.p).c}">${G(o.p).n}</b> · better ${esc(o.p.best)}</span><span class="ls" style="color:${CLS[o.p.cls].c}">−${o.p.loss.toFixed(0)}</span></button>`).join(''):'<div class="none">No mistakes or blunders. Clean game.</div>';
 }
 
 function moveList(){
   const g=D.games[gi]; let h='';
   for(let i=0;i<g.plies.length;i+=2){
     h+=`<span class="nn">${i/2+1}.</span>`;
-    for(let k=i;k<i+2;k++){ const p=g.plies[k]; h+=p?`<button type="button" class="mv" data-ply="${k+1}" id="mv${k+1}"><s style="background:${CLS[p.cls].c}"></s>${esc(p.san)}</button>`:'<span></span>'; }
+    for(let k=i;k<i+2;k++){ const p=g.plies[k]; h+=p?`<button type="button" class="mv" data-ply="${k+1}" id="mv${k+1}"><s style="background:${G(p).c}"></s>${esc(p.san)}</button>`:'<span></span>'; }
   }
   $('moves').innerHTML=h;
 }
