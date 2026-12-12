@@ -22,14 +22,27 @@ jobs:
       PAGE_URL: https://rishabh-saha.github.io/chess-pro/
       NTFY_TOPIC: ${{ secrets.NTFY_TOPIC || 'chess-review-58bed08bbd79' }}
     steps:
+      - name: Quiet hours (no scheduled runs from 2am to 10am US Eastern)
+        id: gate
+        run: |
+          h=$(TZ=America/New_York date +%H); h=$((10#$h))
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$h" -ge 2 ] && [ "$h" -lt 10 ]; then
+            echo "Quiet hours (it is ${h}h in New York), skipping."; echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.gate.outputs.go == 'true'
 
       - uses: actions/setup-python@v5
+        if: steps.gate.outputs.go == 'true'
         with:
           python-version: "3.12"
           cache: pip
 
       - name: Install Stockfish
+        if: steps.gate.outputs.go == 'true'
         run: |
           # a third-party apt source on the runner image sometimes answers 403; the Ubuntu index is what we need
           sudo apt-get update || true
@@ -37,15 +50,19 @@ jobs:
           test -x /usr/games/stockfish
 
       - name: Install Python dependencies
+        if: steps.gate.outputs.go == 'true'
         run: pip install -r requirements.txt
 
       - name: Remember current games
+        if: steps.gate.outputs.go == 'true'
         run: cp docs/games.json /tmp/games_before.json
 
       - name: Review new games
+        if: steps.gate.outputs.go == 'true'
         run: python review.py --user "$CHESS_USER" --max-games 40 --out docs
 
       - name: Commit updated reviews
+        if: steps.gate.outputs.go == 'true'
         run: |
           git config user.name "review-bot"
           git config user.email "review-bot@users.noreply.github.com"
@@ -53,4 +70,5 @@ jobs:
           git diff --cached --quiet || (git commit -m "Update game reviews" && git push)
 
       - name: Notify about new games
+        if: steps.gate.outputs.go == 'true'
         run: python notify.py /tmp/games_before.json docs/games.json "$PAGE_URL"
