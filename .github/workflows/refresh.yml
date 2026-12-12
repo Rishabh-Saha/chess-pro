@@ -30,7 +30,11 @@ jobs:
           cache: pip
 
       - name: Install Stockfish
-        run: sudo apt-get update && sudo apt-get install -y stockfish
+        run: |
+          # a third-party apt source on the runner image sometimes answers 403; the Ubuntu index is what we need
+          sudo apt-get update || true
+          for i in 1 2 3; do sudo apt-get install -y stockfish && break || sleep 15; done
+          test -x /usr/games/stockfish
 
       - name: Install Python dependencies
         run: pip install -r requirements.txt
