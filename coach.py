@@ -1,14 +1,17 @@
 """Plain-language coaching notes for mistakes, built only from board facts and the engine lines already
 stored in games.json. No engine, no network, no guessing: a note is written only when the position proves it.
 
-annotate_game(game) adds, for each of the player's moves that has an engine re-check (`why`):
-    ply["coach"] = {"tag": <pattern>, "phase": opening|middlegame|endgame, "notes": [sentences]}
+annotate_game(game) regrades every move with Lichess's cutoffs, recomputes accuracy with Lichess's formula, and adds:
+    ply["coach"] = {"notes": [sentences], "tag": <pattern>, "phase": ...}   tag only on inaccuracies and worse
+    game["opening_info"] = where the game left opening theory
+summarize(game) and puzzles(game) build the entries of docs/index.json.
 """
-import json, os
+import json, math, os
 import chess
 import chess.polyglot
 
-VERSION = 2
+VERSION = 3
+ORDER = ["great", "best", "excellent", "good", "inaccuracy", "mistake", "blunder"]
 VAL = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
 NAME = {chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop", chess.ROOK: "rook", chess.QUEEN: "queen", chess.KING: "king"}
 START = chess.STARTING_FEN
@@ -92,6 +95,11 @@ def phase(board):
     return "middlegame"
 
 
+def big(board, sqs):
+    """Targets that make a fork worth the name: the king, or a piece worth 3 or more."""
+    return [t for t in sqs if board.piece_type_at(t) == chess.KING or VAL.get(board.piece_type_at(t), 0) >= 3]
+
+
 def fork_targets(board, sq, victim):
     """Pieces of `victim` that the piece on sq attacks and could really win (or the king, in check)."""
     att = board.piece_at(sq)
@@ -169,9 +177,12 @@ def book():
     if _BOOK is None:
         try:
             d = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "book.json")))
-            _BOOK = ({int(h, 16) for h in d["positions"]}, {int(h, 16): n for h, n in d["names"].items()})
+            ps = d["positions"]
+            if isinstance(ps, list):
+                ps = {h: [1, None] for h in ps}
+            _BOOK = ({int(h, 16): v for h, v in ps.items()}, {int(h, 16): n for h, n in d["names"].items()})
         except Exception:
-            _BOOK = (set(), {})
+            _BOOK = ({}, {})
     return _BOOK
 
 
@@ -180,6 +191,7 @@ class Words:
     def __init__(self, mine):
         self.mine = mine
         self.Poss, self.poss, self.subj = ("Your", "your", "you") if mine else ("Their", "their", "they")
+        self.other, self.other_poss = ("your opponent", "your opponent's") if mine else ("you", "your")
 
 
 def my_caps(board, moves, color, n=6):
@@ -260,7 +272,7 @@ def analyse(before, ply, mover, mine):
         pc = a2.piece_at(r.to_square)
         if pc and pc.color == opp and pc.piece_type != chess.KING:
             tg = fork_targets(a2, r.to_square, me)
-            if len(tg) >= 2 and attacker_safe(a2, r.to_square, opp) and captures_on(a2, pl[2:], set(tg), 1):
+            if len(big(a2, tg)) >= 2 and attacker_safe(a2, r.to_square, opp) and captures_on(a2, pl[2:], set(tg), 1):
                 names = " and ".join(f"{pname(a2.piece_at(t))} on {chess.square_name(t)}" for t in tg[:3])
                 add("allowed_fork", f"{san} allows a fork: {after.san(r)} attacks {W.poss} {names} at once, and the engine line wins one of them.")
         pinned_now = {s for s, p in a2.piece_map().items() if p.color == me and p.piece_type != chess.KING and a2.is_pinned(me, s)}
@@ -292,7 +304,7 @@ def analyse(before, ply, mover, mine):
         bp = bb.piece_at(best.to_square)
         if bp and bp.piece_type != chess.KING:
             tg = fork_targets(bb, best.to_square, opp)
-            if len(tg) >= 2 and attacker_safe(bb, best.to_square, me) and captures_on(bb, bl[1:], set(tg), 1):
+            if len(big(bb, tg)) >= 2 and attacker_safe(bb, best.to_square, me) and captures_on(bb, bl[1:], set(tg), 1):
                 names = " and ".join(f"{pname(bb.piece_at(t))} on {chess.square_name(t)}" for t in tg[:3])
                 add("missed_fork", f"Missed a fork: {before.san(best)} attacks the {names} at once.")
         # the better move is quiet but attacks something the engine line then wins
@@ -342,25 +354,336 @@ def analyse(before, ply, mover, mine):
     return None
 
 
+
+
+# ---------------------------------------------------------------- grades and accuracy (Lichess's formulas)
+
 def win_pct(cp):
-    import math
+    cp = max(-1000, min(1000, cp))
     return 50 + 50 * (2 / (1 + math.exp(-0.00368208 * cp)) - 1)
 
 
-def annotate_game(g):
-    me = chess.WHITE if g["me"] == "white" else chess.BLACK
+def classify(loss, is_best):
+    """Lichess's cutoffs on win-chance points lost: 5 inaccuracy, 10 mistake, 15 blunder."""
+    if is_best:
+        return "best"
+    if loss < 2:
+        return "excellent"
+    if loss < 5:
+        return "good"
+    if loss < 10:
+        return "inaccuracy"
+    if loss < 15:
+        return "mistake"
+    return "blunder"
+
+
+def move_accuracy(before, after):
+    if after >= before:
+        return 100.0
+    raw = 103.1668100711649 * math.exp(-0.04354415386753951 * (before - after)) - 3.166924740191411 + 1
+    return max(0.0, min(100.0, raw))
+
+
+def lichess_accuracy(cps, white_first=True):
+    """Port of lila's AccuracyPercent.gameAccuracy: the mean of a volatility-weighted mean and a harmonic mean.
+    cps are White-view evals, starting with the position before the first move. Checked against lila's unit tests."""
+    w = [win_pct(c) for c in cps]
+    ws = max(2, min(8, (len(cps) - 1) // 10))
+    windows = [w[:ws]] * max(0, min(ws, len(w)) - 2) + [w[i:i + ws] for i in range(len(w) - ws + 1)]
+
+    def sd(xs):
+        m = sum(xs) / len(xs)
+        return math.sqrt(sum((x - m) ** 2 for x in xs) / len(xs))
+    weights = [max(0.5, min(12.0, sd(x))) for x in windows]
+    per = {True: [], False: []}
+    for i in range(min(len(w) - 1, len(weights))):
+        white = (i % 2 == 0) == white_first
+        a = move_accuracy(w[i], w[i + 1]) if white else move_accuracy(w[i + 1], w[i])
+        per[white].append((a, weights[i]))
+    out = {}
+    for c, k in ((True, "white"), (False, "black")):
+        xs = per[c]
+        if not xs:
+            return None
+        wm = sum(a * x for a, x in xs) / sum(x for _, x in xs)
+        hm = len(xs) / sum(1 / max(1.0, a) for a, _ in xs)
+        out[k] = round((wm + hm) / 2, 1)
+    return out
+
+
+# ---------------------------------------------------------------- notes for every move
+
+HOME = {chess.WHITE: chess.BB_RANK_1, chess.BLACK: chess.BB_RANK_8}
+MINOR_HOME = {chess.WHITE: {chess.B1: chess.KNIGHT, chess.G1: chess.KNIGHT, chess.C1: chess.BISHOP, chess.F1: chess.BISHOP},
+              chess.BLACK: {chess.B8: chess.KNIGHT, chess.G8: chess.KNIGHT, chess.C8: chess.BISHOP, chess.F8: chess.BISHOP}}
+
+
+def is_passed(board, sq, color):
+    f, r = chess.square_file(sq), chess.square_rank(sq)
+    for s in board.pieces(chess.PAWN, not color):
+        if abs(chess.square_file(s) - f) <= 1 and (chess.square_rank(s) > r if color == chess.WHITE else chess.square_rank(s) < r):
+            return False
+    return True
+
+
+def rooks_connected(board, color):
+    rooks = [s for s in board.pieces(chess.ROOK, color) if chess.BB_SQUARES[s] & HOME[color]]
+    return len(rooks) == 2 and not (chess.between(rooks[0], rooks[1]) & board.occupied)
+
+
+def describe(before, m, mover, mine, prev_cap=None):
+    """prev_cap: the square the opponent just captured on, if they did."""
+    """Short facts about what a move does: develops, castles, captures, attacks, defends. No judgements."""
+    after = replay(before, [m])
+    if after.is_checkmate():
+        return ["Checkmate."]
+    opp = not mover
+    pc = before.piece_at(m.from_square)
+    if not pc:
+        return []
+    to = chess.square_name(m.to_square)
+    out = []
+    if m.promotion:
+        out.append(f"Promotes the pawn to a {NAME[m.promotion]}.")
+    if before.is_castling(m):
+        side = "kingside" if chess.square_file(m.to_square) > 4 else "queenside"
+        out.append(f"Castles {side}." + (" The rooks are now connected." if rooks_connected(after, mover) else ""))
+    elif before.is_capture(m):
+        victim = chess.Piece(chess.PAWN, opp) if before.is_en_passant(m) else before.piece_at(m.to_square)
+        w = weak(before, m.to_square, opp)
+        if prev_cap == to:
+            out.append(f"Recaptures the {pname(victim)} on {to}.")
+        elif victim.piece_type != chess.PAWN and w and w[0] == "undefended":
+            out.append(f"Takes the undefended {pname(victim)} on {to}.")
+        elif w and w[0] == "cheaper" and w[1] == pc.piece_type:
+            out.append(f"Takes the {pname(victim)} on {to} with a {pname(pc)}, which is worth less.")
+        else:
+            out.append(f"Takes the {pname(victim)} on {to}" + (f" with the {pname(pc)}." if pc.piece_type != chess.PAWN else " with a pawn."))
+    elif pc.piece_type in (chess.KNIGHT, chess.BISHOP) and MINOR_HOME[mover].get(m.from_square) == pc.piece_type and phase(before) == "opening":
+        out.append(f"Develops the {pname(pc)} to {to}.")
+    if before.is_check() and not before.is_castling(m):
+        if pc.piece_type == chess.KING:
+            out.append("Moves the king out of check.")
+        elif before.is_capture(m) and m.to_square in before.checkers():
+            out.append("Removes the piece giving check.")
+        else:
+            out.append("Blocks the check.")
+    # new attacks by the moved piece on pieces that can be won
+    new = []
+    moved = after.piece_at(m.to_square)
+    old_att = before.attacks(m.from_square)
+    for t in after.attacks(m.to_square):
+        tp = after.piece_at(t)
+        if not tp or tp.color != opp or t in old_att:
+            continue
+        if tp.piece_type == chess.KING:
+            new.append((t, tp, "king"))
+        else:
+            w = weak(after, t, opp)
+            if w and (VAL[tp.piece_type] >= 3 or w[0] == "undefended") and (w[0] == "undefended" or w[1] == moved.piece_type):
+                new.append((t, tp, w[0]))
+    if len(new) >= 2:
+        names = " and the ".join(("king" if k == "king" else f"{pname(tp)} on {chess.square_name(t)}") for t, tp, k in new[:3])
+        out.append(f"Attacks the {names} at once.")
+    elif after.is_check():
+        out.append("Gives check.")
+    elif new:
+        t, tp, k = new[0]
+        out.append(f"Attacks the {'undefended ' if k == 'undefended' else ''}{pname(tp)} on {chess.square_name(t)}"
+                   + (f" with a {pname(moved)}, which is worth less." if k == "cheaper" else "."))
+    # own pieces that were under threat and no longer are
+    if len(out) < 2:
+        for sq, p in before.piece_map().items():
+            if p.color != mover or p.piece_type == chess.KING:
+                continue
+            w0 = weak(before, sq, mover)
+            if not w0 or (p.piece_type == chess.PAWN and w0[0] != "undefended"):
+                continue
+            nsq = m.to_square if sq == m.from_square else sq
+            if before.is_capture(m) and sq != m.from_square and not after.attackers(opp, nsq):
+                continue  # the attacker was just taken; already described
+            if weak(after, nsq, mover):
+                continue
+            if sq == m.from_square:
+                out.append(f"Moves the {pname(p)} out of attack.")
+            elif nsq in after.attacks(m.to_square):
+                out.append(f"Defends the {pname(p)} on {chess.square_name(sq)}.")
+            elif any(m.to_square in chess.SquareSet(chess.between(a, sq)) for a in before.attackers(opp, sq)):
+                out.append(f"Blocks the attack on the {pname(p)} on {chess.square_name(sq)}.")
+            else:
+                continue
+            break
+    if len(out) < 2 and pc.piece_type == chess.PAWN and not m.promotion and is_passed(after, m.to_square, mover) and phase(before) != "opening":
+        out.append(f"Pushes the passed pawn to {to}.")
+    if len(out) < 2 and pc.piece_type == chess.ROOK and not before.is_capture(m):
+        f = chess.square_file(m.to_square)
+        fb = chess.BB_FILES[f]
+        own, theirs = after.pieces(chess.PAWN, mover) & fb, after.pieces(chess.PAWN, opp) & fb
+        if chess.square_file(m.from_square) != f and not own:
+            out.append(f"Puts the rook on the {'open' if not theirs else 'half-open'} {chess.FILE_NAMES[f]}-file.")
+    return out[:2]
+
+
+# ---------------------------------------------------------------- what differs between the lines, for unexplained mistakes
+
+def undeveloped(board, color):
+    return sum(1 for sq, t in MINOR_HOME[color].items() if board.piece_type_at(sq) == t and board.color_at(sq) == color)
+
+
+def king_pressure(board, color):
+    k = board.king(color)
+    if k is None:
+        return 0
+    zone = chess.SquareSet(chess.BB_KING_ATTACKS[k]) | chess.SquareSet(chess.BB_SQUARES[k])
+    return sum(len(board.attackers(not color, s)) for s in zone)
+
+
+def pawn_files(board, color):
+    files = [chess.square_file(s) for s in board.pieces(chess.PAWN, color)]
+    doubled = {f for f in files if files.count(f) > 1}
+    isolated = {s for s in board.pieces(chess.PAWN, color)
+                if not any(abs(chess.square_file(s) - f) == 1 for f in files)}
+    return doubled, isolated
+
+
+def mobility(board, color):
+    b = board.copy(stack=False)
+    b.turn = color
+    if b.is_check():
+        return None
+    return b.legal_moves.count()
+
+
+def differences(before, pl, bl, mover, mine):
+    """[(kind, sentence)] comparing the played line with the better line. Facts only, not claimed causes."""
+    W = Words(mine)
+    m, best = pl[0], bl[0]
+    san, bsan = before.san(m), before.san(best)
+    after, bafter = replay(before, [m]), replay(before, [best])
+    k = min(len(pl), len(bl), 6)
+    k -= k % 2
+    out = []
+    if before.has_castling_rights(mover) and not after.has_castling_rights(mover) and not before.is_castling(m) \
+            and bafter.has_castling_rights(mover):
+        out.append(("castling", f"{san} gives up {W.poss} right to castle; the better move keeps it."))
+    if k >= 2:
+        ep, eb = replay(before, pl[:k]), replay(before, bl[:k])
+
+        def castles(line):
+            b = before.copy()
+            for i, mv in enumerate(line[:k]):
+                if i % 2 == 0 and b.is_castling(mv):
+                    return b.san(mv)
+                b.push(mv)
+            return None
+        cb, cp = castles(bl), castles(pl)
+        home_k = chess.E1 if mover == chess.WHITE else chess.E8
+        if cb and not cp and ep.king(mover) == home_k and not before.is_castling(m):
+            out.append(("castling", f"The better line castles ({cb}); after the played line {W.poss} king is still in the centre."))
+        if phase(before) == "opening":
+            up, ub = undeveloped(ep, mover), undeveloped(eb, mover)
+            if up > ub:
+                out.append(("development", f"After the played line {W.subj} still have {up} knight{'s' if up != 1 else ''} or bishop{'s' if up != 1 else ''} on the starting squares, against {ub} in the better line."))
+        kp, kb = king_pressure(ep, mover), king_pressure(eb, mover)
+        if kp - kb >= 3:
+            out.append(("king_safety", f"At the end of the played line more enemy attacks reach the squares around {W.poss} king ({kp} against {kb} in the better line)."))
+        dp, ip = pawn_files(ep, mover)
+        db, ib = pawn_files(eb, mover)
+        if dp - db:
+            f = chess.FILE_NAMES[sorted(dp - db)[0]]
+            out.append(("pawns", f"The played line leaves {W.poss} pawns doubled on the {f}-file; the better line does not."))
+        elif len(ip) > len(ib):
+            sq = chess.square_name(sorted(ip)[0])
+            out.append(("pawns", f"The played line leaves {W.poss} pawn on {sq} isolated (no friendly pawns on the files beside it)."))
+        pp = {s for s in ep.pieces(chess.PAWN, not mover) if is_passed(ep, s, not mover)}
+        pb = {s for s in eb.pieces(chess.PAWN, not mover) if is_passed(eb, s, not mover)}
+        if len(pp) > len(pb):
+            out.append(("pawns", f"The played line gives {W.other} a passed pawn on {chess.square_name(sorted(pp - pb or pp)[0])}."))
+        mp, mb = mobility(ep, mover), mobility(eb, mover)
+        if mp is not None and mb is not None and mb - mp >= 8:
+            out.append(("activity", f"At the end of the lines {W.poss} pieces have {mp} legal moves, against {mb} in the better line."))
+    pc = before.piece_at(m.from_square)
+    if pc and pc.piece_type == chess.PAWN and not before.is_capture(m):
+        kq = before.king(mover)
+        kf, pf = chess.square_file(kq), chess.square_file(m.from_square)
+        if chess.BB_SQUARES[kq] & HOME[mover] and ((kf >= 6 and pf >= 5) or (kf <= 2 and pf <= 2)) and \
+                not (before.piece_type_at(best.from_square) == chess.PAWN and abs(chess.square_file(best.from_square) - kf) <= 1):
+            out.append(("king_safety", f"{san} moves a pawn in front of {W.poss} castled king."))
+    if pc and pc.piece_type == chess.QUEEN and phase(before) == "opening":
+        bp = before.piece_at(best.from_square)
+        if bp and MINOR_HOME[mover].get(best.from_square) == bp.piece_type:
+            out.append(("development", f"{san} moves the queen early; the better move {bsan} develops a {pname(bp)} instead."))
+    if pc and pc.piece_type not in (chess.PAWN, chess.KING) and not before.is_capture(m) and chess.BB_SQUARES[m.to_square] & HOME[mover] \
+            and not chess.BB_SQUARES[m.from_square] & HOME[mover] and not chess.BB_SQUARES[best.to_square] & HOME[mover]:
+        out.append(("activity", f"{san} brings the {pname(pc)} back to {W.poss} first rank."))
+    seen, res = set(), []
+    for kind, text in out:
+        if kind not in seen:
+            seen.add(kind); res.append((kind, text))
+    return res[:2]
+
+
+DIFF_TITLES = {"castling": "Castling given up or delayed", "development": "Slow development", "king_safety": "King weakened",
+               "pawns": "Pawn weaknesses", "activity": "Pieces made passive"}
+
+
+# ---------------------------------------------------------------- the game pass
+
+def opening_info(g):
     pos, names = book()
-    in_book = True
     plies = g["plies"]
+    name, exit_i = None, None
     for i, p in enumerate(plies):
+        if p.get("book"):
+            name = p.get("book_name") or name
+        else:
+            exit_i = i
+            break
+    info = {"name": name or g.get("opening") or "Unknown opening"}
+    info["family"] = info["name"].split(":")[0].strip()
+    if exit_i is None:
+        return info
+    p = plies[exit_i]
+    before = chess.Board(START if exit_i == 0 else plies[exit_i - 1]["fen"])
+    alts = []  # book moves from the position where the game left theory, the engine's choice first
+    for mv in before.legal_moves:
+        b = before.copy(stack=False)
+        b.push(mv)
+        h = chess.polyglot.zobrist_hash(b)
+        if h in pos:
+            san = before.san(mv)
+            alts.append((san != p["best"], -pos[h][0], san, names.get(h) or pos[h][1]))
+    alts.sort()
+    info.update(exit=exit_i + 1, line=[q["san"] for q in plies[:exit_i]], by="me" if p["side"] == g["me"] else "opp", san=p["san"], cls=p["cls"], loss=p["loss"],
+                fen=before.fen(), alts=[[s, n] for _, _, s, n in alts[:4]], best=p["best"],
+                best_book=any(s == p["best"] for _, _, s, _ in alts))
+    return info
+
+
+def annotate_game(g):
+    me_color = chess.WHITE if g["me"] == "white" else chess.BLACK
+    pos, names = book()
+    plies = g["plies"]
+    for p in plies:
         for k in ("coach", "ph", "book", "book_name", "miss", "upgraded"):
             p.pop(k, None)
         if "cls0" in p:
             p["cls"] = p.pop("cls0")
+        p["cls"] = classify(p["loss"], p["cls"] in ("best", "great"))
+    in_book = True
+    phases = []
     for i, p in enumerate(plies):
         mine = p["side"] == g["me"]
         mover = chess.WHITE if p["side"] == "white" else chess.BLACK
+        sg = 1 if mover == chess.WHITE else -1
         before = chess.Board(START if i == 0 else plies[i - 1]["fen"])
+        ph = phase(before)
+        phases.append(ph)
+        try:
+            m = chess.Move.from_uci(p["uci"])
+        except ValueError:
+            continue
         h = chess.polyglot.zobrist_hash(chess.Board(p["fen"]))
         if in_book and h in pos:
             p["book"] = True
@@ -369,25 +692,147 @@ def annotate_game(g):
         else:
             in_book = False
         if mine:
-            p["ph"] = phase(before)
-        if "why" not in p:
-            continue
-        try:
-            res = analyse(before, p, mover, mine)
-        except Exception:  # never let a coaching note break a review
-            res = None
-        tag, notes, meta = res if res else ("other", [], {"lost": 0})
-        p["coach"] = {"tag": tag, "phase": phase(before), "notes": notes}
-        if not mine:
-            p["coach"]["opp"] = True
-        # hanging a piece is a blunder, even when the evaluation stays just under the cutoff
-        if p["cls"] == "mistake" and meta["lost"] >= 3 and p["loss"] >= 10 and tag in ("hanging_piece", "ignored_threat", "left_undefended"):
-            p["cls0"], p["cls"], p["upgraded"] = "mistake", "blunder", True
-        # a miss: the opponent just erred, you were clearly better, and this move did not punish it
-        if mine and i > 0 and plies[i - 1]["side"] != g["me"] and plies[i - 1]["cls"] in ("mistake", "blunder") \
-                and p["cls"] in ("mistake", "blunder") and win_pct(p["why"]["be"] * (1 if mover == chess.WHITE else -1)) >= 62:
-            p["miss"] = True
-    for side in ("white", "black"):
-        for c in g["counts"][side]:
-            g["counts"][side][c] = sum(1 for p in plies if p["side"] == side and p["cls"] == c)
+            p["ph"] = ph
+        prev_cap = None
+        if i:
+            pb = chess.Board(START if i == 1 else plies[i - 2]["fen"])
+            try:
+                pm = chess.Move.from_uci(plies[i - 1]["uci"])
+                if pb.is_capture(pm):
+                    prev_cap = chess.square_name(pm.to_square)
+            except ValueError:
+                pass
+        if "why" in p and p["cls"] in ("inaccuracy", "mistake", "blunder"):
+            try:
+                res = analyse(before, p, mover, mine)
+            except Exception:  # never let a coaching note break a review
+                res = None
+            tag, notes, meta = res if res else ("other", [], {"lost": 0})
+            co = {"tag": tag, "phase": ph, "notes": notes}
+            if tag == "other":
+                try:
+                    diffs = differences(before, parse(before, p["why"]["pl"]), parse(before, p["why"]["bl"]), mover, mine)
+                except Exception:
+                    diffs = []
+                if diffs:
+                    co.update(notes=[t for _, t in diffs], sub=diffs[0][0], kind="diff")
+            if not mine:
+                co["opp"] = True
+            p["coach"] = co
+            # a miss: the opponent just erred, you were clearly better, and this move did not punish it
+            if mine and i > 0 and plies[i - 1]["side"] != g["me"] and plies[i - 1]["cls"] in ("mistake", "blunder") \
+                    and p["cls"] in ("mistake", "blunder") and win_pct(p["why"]["be"] * sg) >= 62:
+                p["miss"] = True
+        else:
+            try:
+                notes = describe(before, m, mover, mine, prev_cap)
+            except Exception:
+                notes = []
+            # great: the only good move. Every other move loses at least 15 win-chance points.
+            if p["cls"] == "best" and "e2" in p and not p.get("book"):
+                wb, w2 = win_pct(p["eval"] * sg), win_pct(p["e2"] * sg)
+                after = chess.Board(p["fen"])
+                escape = bool(weak(before, m.from_square, mover))
+                if wb - w2 >= 15 and wb >= 30 and w2 <= 75 and before.legal_moves.count() >= 3 and not before.is_capture(m) \
+                        and not before.is_check() and not escape and not after.is_checkmate():
+                    p["cls"] = "great"
+                    notes = [f"The only good move: the next best loses about {wb - w2:.0f} win-chance points."] + notes[:1]
+            if notes:
+                p["coach"] = {"notes": notes}
+    phases.append(phase(chess.Board(plies[-1]["fen"])) if plies else "opening")
+    g["counts"] = {s: {c: sum(1 for p in plies if p["side"] == s and p["cls"] == c) for c in ORDER} for s in ("white", "black")}
+    cps = [15] + [p["eval"] for p in plies]
+    acc = lichess_accuracy(cps)
+    if not acc:  # one move or none: plain per-move accuracy
+        acc = {}
+        for side in ("white", "black"):
+            xs = [move_accuracy(*(lambda a, b: (a, b) if side == "white" else (100 - a, 100 - b))(win_pct(cps[i]), win_pct(cps[i + 1])))
+                  for i, p in enumerate(plies) if p["side"] == side]
+            acc[side] = round(sum(xs) / len(xs), 1) if xs else None
+    g["accuracy"] = acc
+    # accuracy per phase, like lila's phaseAccuracies: each slice includes the position just before the phase starts
+    g["acc_phase"] = {}
+    for ph in ("opening", "middlegame", "endgame"):
+        idx = [i for i in range(len(cps)) if phases[i] == ph or (i + 1 < len(phases) and phases[i + 1] == ph)]
+        if len(idx) >= 3:
+            a = lichess_accuracy([cps[i] for i in idx], white_first=idx[0] % 2 == 0)
+            if a:
+                g["acc_phase"][ph] = a
+    g["opening_info"] = opening_info(g)
     return g
+
+
+# ---------------------------------------------------------------- index.json entries
+
+SPENT_EDGES = (5, 15, 45)       # seconds: <5, 5-15, 15-45, 45+
+CLOCK_EDGES = (0.1, 0.2, 0.5)   # share of the starting time left before the move: <10%, 10-20%, 20-50%, 50%+
+
+
+def bucket(x, edges):
+    for i, e in enumerate(edges):
+        if x < e:
+            return i
+    return len(edges)
+
+
+def tc_of(g):
+    try:
+        base, _, inc = (g.get("time_control") or "").partition("+")
+        return int(base), int(inc or 0)
+    except ValueError:
+        return None
+
+
+def summarize(g):
+    me = g["me"]
+    plies = g["plies"]
+    tc = tc_of(g)
+    mist, ph = [], {k: [0, 0, 0.0] for k in ("opening", "middlegame", "endgame")}
+    spent_b, clock_b = [[0, 0] for _ in range(4)], [[0, 0] for _ in range(4)]
+    for i, p in enumerate(plies):
+        if p["side"] != me:
+            continue
+        bad = p["cls"] in ("mistake", "blunder")
+        co = p.get("coach") or {}
+        if p["cls"] in ("inaccuracy", "mistake", "blunder"):
+            mist.append([i + 1, p["san"], p["cls"], p["loss"], co.get("tag", "other"), 1 if p.get("miss") else 0,
+                         p.get("ph"), p.get("clk"), p.get("spent"), co.get("sub")])
+        if p.get("ph"):
+            o = ph[p["ph"]]
+            o[0] += 1; o[1] += bad; o[2] = round(o[2] + p["loss"], 1)
+        if "spent" in p and tc:
+            spent_b[bucket(p["spent"], SPENT_EDGES)][0] += 1
+            spent_b[bucket(p["spent"], SPENT_EDGES)][1] += bad
+            left = (p["clk"] + p["spent"] - tc[1]) / tc[0] if tc[0] else 1
+            clock_b[bucket(left, CLOCK_EDGES)][0] += 1
+            clock_b[bucket(left, CLOCK_EDGES)][1] += bad
+    clk20 = None
+    if tc and len(plies) >= 40 and "clk" in plies[39] and "clk" in plies[38]:
+        mine_i, theirs_i = (38, 39) if me == "white" else (39, 38)
+        clk20 = [round(plies[mine_i]["clk"] / tc[0], 3), round(plies[theirs_i]["clk"] / tc[0], 3)]
+    keys = ("v", "id", "url", "white", "black", "white_elo", "black_elo", "result", "me", "date", "time_control", "time_class",
+            "opening", "termination", "accuracy", "acc_phase", "counts", "opening_info")
+    s = {k: g.get(k) for k in keys}
+    s.update(n=len(plies), mist=mist, ph=ph, start=[p["san"] for p in plies[:4]], tm={"spent": spent_b, "clock": clock_b, "clk20": clk20} if tc else None)
+    if len(plies) >= 20:
+        s["ev10"] = plies[19]["eval"]
+    return s
+
+
+def puzzles(g):
+    """Your mistakes where one move clearly stands out, to practise later."""
+    out = []
+    plies = g["plies"]
+    for i, p in enumerate(plies):
+        if p["side"] != g["me"] or p["cls"] not in ("mistake", "blunder") or "why" not in p or "e2" not in p or p.get("book"):
+            continue
+        sg = 1 if p["side"] == "white" else -1
+        wb, w2 = win_pct(p["why"]["be"] * sg), win_pct(p["e2"] * sg)
+        if wb - w2 < 10 or wb < 35:
+            continue
+        co = p.get("coach") or {}
+        out.append(dict(id=f"{g['id']}-{i + 1}", g=g["id"], ply=i + 1, fen=plies[i - 1]["fen"] if i else START,
+                        best=p["best_uci"], san=p["best"], alts=p.get("alts") or [p["best_uci"]], line=p["why"]["bl"][:6],
+                        played=p["san"], cls=p["cls"], tag=co.get("tag", "other"), note=(co.get("notes") or [""])[0],
+                        date=g.get("date"), opp=g["black"] if g["me"] == "white" else g["white"]))
+    return out

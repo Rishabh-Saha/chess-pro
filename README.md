@@ -1,47 +1,60 @@
 # Chess game review
 
-A Chess.com-style Game Review for one player, powered by Stockfish and hosted on GitHub Pages.
+A Lichess / Chess.com-style Game Review for one player's rapid and blitz games, powered by Stockfish and hosted on GitHub Pages. Free: no AI, no paid services.
 
-- `review.py` fetches the player's latest games from the public Chess.com API, runs Stockfish on every move, grades each move (best, excellent, good, inaccuracy, mistake, blunder), computes accuracy per side, and for suspicious moves re-checks at depth 20 and writes a plain-language reason plus the better line and the line played.
-- `docs/index.html` is the review page: board (you are always at the bottom), eval bar and graph, graded move list, better-move arrow, accuracy, key mistakes, game picker. It reads `docs/games.json` and has no build step.
-- `.github/workflows/refresh.yml` runs `review.py` on a schedule, commits the updated `docs/games.json`, and GitHub Pages serves `docs/`.
+- `review.py` fetches the player's latest rapid and blitz games (up to 200) from the public Chess.com API and runs Stockfish on every move: depth 14 with the top two moves, and a re-check at depth 18 with the top three moves whenever a move looks like a mistake. It stores evals, 14-move engine lines, clock times and time spent per move, and writes one file per game.
+- `coach.py` grades and explains the moves without the engine (see below) and builds the summaries for the patterns, openings and practice pages.
+- `docs/index.html` is the page. It reads `docs/index.json`, then `docs/g/<game id>.json` for the game you open. No build step.
+- `.github/workflows/refresh.yml` runs `review.py` every 15 minutes (not from 2am to 10am US Eastern), commits `docs/`, and sends a push notification through ntfy.sh for each new game. GitHub Pages serves `docs/`.
+
+## The page
+
+- **Game review:** board with eval bar and graph, the better move as an arrow, clocks, a grade for every move (great, best, excellent, good, inaccuracy, mistake, blunder, plus book and miss), a note on every move, the time spent on each move, where the game left opening theory, and "Find the better move yourself".
+- **Your patterns:** your mistakes grouped by cause, each with a habit to build and examples; mistakes and accuracy by game phase; what differed in mistakes with no tactic; mistake rate by time spent and by clock left.
+- **Openings:** your first moves as White and replies as Black with results, results by opening, and the positions where you leave theory, with the book moves you could have played.
+- **Practice:** positions from your own mistakes where one move clearly stood out. Spaced repetition (1, 3, 7, 21, 60 days), saved in the browser.
+- The All / Rapid / Blitz switch filters every page.
 
 ## Set up
 
 1. Create a GitHub repository and push this folder to it.
 2. Repository Settings, Pages: deploy from branch `main`, folder `/docs`.
 3. Repository Settings, Actions, General: workflow permissions "Read and write".
-4. Actions tab, "Refresh game reviews", Run workflow. The first run reuses the reviews already in `docs/games.json` and only analyses new games.
+4. Actions tab, "Refresh game reviews", Run workflow.
 
 Pages on a private repository needs a paid GitHub plan. On a free plan the repository and the page are public. Chess.com games are public already.
 
 ## Change the player or the schedule
 
 - Player: `CHESS_USER` in `.github/workflows/refresh.yml`.
-- Schedule: the `cron` line in the same file.
-- Number of games kept: `--max-games` in the same file.
+- Schedule and quiet hours: the `cron` line and the "Quiet hours" step in the same file.
+- Number of games kept: `--max-games` in the same file. `--time-budget` stops a run from starting new games after that many minutes; the rest wait for the next run.
 
 ## Run it locally
 
 ```
 pip install -r requirements.txt
 # install Stockfish (apt install stockfish, brew install stockfish) or set STOCKFISH=/path/to/stockfish
-python review.py --user BongVoyage --max-games 25 --out docs
+python review.py --user BongVoyage --max-games 200 --out docs
 python -m http.server -d docs 8000
+python -m unittest discover tests
 ```
 
-Use `--pgn file.pgn` to review a local PGN file instead of fetching from Chess.com.
+Use `--pgn file.pgn` to review a local PGN file instead of fetching from Chess.com. For a faster first run on a machine with several cores, start one process per core with `--threads 1 --shard K/N` (K = 0 to N-1), then run once more without `--shard` to write `index.json`.
 
 ## Notes on the numbers
 
-- Grades and accuracy use Lichess's win-chance formulas, so they differ from Chess.com's Game Review.
-- Games reviewed before the move to GitHub were analysed with Stockfish 11. New games use whichever Stockfish version the runner installs. Evaluations differ slightly between versions.
-- Bullet games are skipped.
+- Grades use Lichess's cutoffs on win-chance points lost: 5 inaccuracy, 10 mistake, 15 blunder. Accuracy is a port of Lichess's formula (a volatility-weighted mean averaged with a harmonic mean); `tests/test_coach.py` checks it against Lichess's own test cases. Numbers differ from Chess.com's Game Review, which uses its own model.
+- "Great" means the only good move: the second-best move loses at least 15 win-chance points (checked at depth 18). Captures, check evasions and moving an attacked piece away don't count.
+- A "Miss" is a mistake or blunder made right after your opponent erred while you were clearly better.
+- Bullet and daily games are skipped. Clock data comes from Chess.com's PGN `[%clk]` tags.
 
 ## Coaching notes (no AI, no cost)
 
-`coach.py` turns the engine lines already stored in `games.json` into plain-language notes. A note is written only when the position proves it: hanging pieces, ignored threats, forks, pins, back-rank mates, missed captures, forks and mates, miscounted exchanges, and thrown-away advantages. Anything else is labelled as a positional slip and falls back to the engine text. It runs on every game on every refresh (no extra engine time), so improving the rules in `coach.py` updates old games too.
+`coach.py` reads the engine lines already stored in each game file. It runs on every game on every refresh (no engine time), so improving its rules updates old games too.
 
-The page's "Your patterns" tab groups all mistakes by cause, with one habit to practise for each, and "Find the better move yourself" lets you retry a mistake on the board.
+- Mistakes get a note only when the position proves it: hanging pieces, ignored threats, pieces left undefended, forks, pins, back-rank and other mates, missed captures, forks, wins and mates, miscounted exchanges, and thrown-away advantages.
+- Mistakes with no tactic get a comparison of the played line and the better line: castling, development, king safety, pawn structure, piece activity. These are differences, not proven causes, and the page says so.
+- Every other move gets short facts: develops, castles, captures, recaptures, attacks, defends, blocks, passed-pawn pushes, rooks on open files.
 
-`data/book.json` (opening positions from the Lichess chess-openings dataset, CC0) powers the "Book move" label; rebuild it with `python build_book.py`. A "Miss" is a mistake or blunder made right after your opponent erred while you were clearly better. A mistake that hangs a piece worth 3 or more is upgraded to a blunder (the original grade is kept in `cls0`).
+`data/book.json` (opening positions from the Lichess chess-openings dataset, CC0) powers the "Book move" label and the Openings page; rebuild it with `python build_book.py`.

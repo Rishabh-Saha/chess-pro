@@ -1,7 +1,8 @@
-"""Send a push notification (via ntfy.sh) for each game that is new in docs/games.json.
+"""Send a push notification (via ntfy.sh) for each game that is new in docs/index.json.
 
-usage: python notify.py OLD_GAMES_JSON NEW_GAMES_JSON PAGE_URL
-Reads the topic from NTFY_TOPIC. Does nothing if it is unset or there are no new games.
+usage: python notify.py OLD_INDEX_JSON NEW_INDEX_JSON PAGE_URL
+Reads the topic from NTFY_TOPIC. Does nothing if it is unset, if there was no earlier index to compare with,
+or if there are no new games.
 """
 import json, os, sys, urllib.request
 
@@ -10,22 +11,29 @@ topic = os.environ.get("NTFY_TOPIC")
 if not topic:
     print("NTFY_TOPIC not set, skipping notifications"); sys.exit(0)
 
+
 def load(p):
     try:
         return json.load(open(p))
     except Exception:
-        return {"games": []}
+        return None
 
-seen = {g["id"] for g in load(old_path)["games"]}
-new = [g for g in load(new_path)["games"] if g["id"] not in seen]
-if not new:
+
+old, new = load(old_path), load(new_path)
+if old is None or new is None:
+    print("no earlier index to compare with, skipping notifications"); sys.exit(0)
+seen = {g["id"] for g in old.get("games", [])}
+fresh = [g for g in new.get("games", []) if g["id"] not in seen]
+if not fresh:
     print("no new games"); sys.exit(0)
+
 
 def send(title, body, url):
     req = urllib.request.Request(
         "https://ntfy.sh/" + topic, data=body.encode(),
         headers={"Title": title, "Click": url, "Tags": "chess_pawn"})
     urllib.request.urlopen(req, timeout=20).read()
+
 
 def line(g):
     me = g["me"]
@@ -34,11 +42,17 @@ def line(g):
         res = "Draw"
     else:
         res = "Win" if (g["result"] == "1-0") == (me == "white") else "Loss"
-    mistakes = g["counts"][me]["mistake"] + g["counts"][me]["blunder"]
-    return f"{res} vs {opp}", f"Accuracy {g['accuracy'][me]}%, {mistakes} mistake{'s' if mistakes != 1 else ''}/blunder{'s' if mistakes != 1 else ''}"
+    c = g["counts"][me]
+    bad = c.get("mistake", 0) + c.get("blunder", 0)
+    acc = (g.get("accuracy") or {}).get(me)
+    body = f"Accuracy {acc}%, {bad} mistake{'s' if bad != 1 else ''}/blunder{'s' if bad != 1 else ''}"
+    if c.get("great"):
+        body += f", {c['great']} great move{'s' if c['great'] != 1 else ''}"
+    return f"{res} vs {opp}", body
 
-for g in new[:3]:
+
+for g in fresh[:3]:
     title, body = line(g)
     send(title + " - review ready", body, f"{page}?g={g['id']}")
-if len(new) > 3:
-    send(f"{len(new) - 3} more games reviewed", "Open the review page.", page)
+if len(fresh) > 3:
+    send(f"{len(fresh) - 3} more games reviewed", "Open the review page.", page)
