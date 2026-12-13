@@ -842,6 +842,15 @@ await test('the data files are revalidated, so a browser that cached the old ind
     ok((HITS[f] || 0) > (before[f] || 0), `${f} was requested again`);
 });
 
+/* ---------------- the page must not depend on Google Fonts to appear ---------------- */
+await test('a font stylesheet that never answers does not leave the page blank or white', async page => {
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, () => { /* never answers */ });
+  await page.goto(BASE + `?g=${GAME.white}`, { waitUntil: 'commit' });
+  ok(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor) === 'rgb(13, 16, 20)', 'the page is dark from the first paint');
+  await page.waitForFunction(() => document.querySelector('#players-top')?.innerText.includes('HASRALI'), null, { timeout: 6000 });
+  ok(await page.locator('#board svg').first().isVisible(), 'the board is drawn while the fonts are still loading');
+});
+
 await browser.close(); server.close();
 const failed = results.filter(r => !r[1]);
 console.log(`\n${results.length - failed.length} of ${results.length} browser tests passed`);

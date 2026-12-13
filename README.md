@@ -64,14 +64,15 @@ Blue boxes run inside the GitHub Actions job (`refresh.yml`, every 15 minutes, n
 | `review.py` | Fetches up to 200 rapid and blitz games (Chess.com API, newest first) and runs Stockfish on every move: depth 14 with the top two moves, then a depth-18 re-check with the top three whenever a move looks like a mistake. Stores evals, 14-move engine lines, clocks and time per move, one file per game. Reuses a saved review only if it is the current `VERSION` and was analysed at least as deeply as requested; it checks every game before writing anything and never deletes reviews it did not replace (see "Saved reviews are protected" below). |
 | `coach.py` | Works only from the stored engine lines, so it needs no engine and re-runs on every game every refresh. Grades moves with Lichess's formulas, writes a note for every move, finds the tactic behind each mistake, builds the game summary and comment, and creates the practice puzzles. |
 | `signals.py` | Fits the "danger signals" model on the stored games and writes `docs/signals.json`, including the spot-the-danger positions. Keeps a month-by-month history as old games roll out of the latest 200. With too little data, or if fitting fails, it writes a valid file that says so instead of crashing. |
+| `ensure_pages.py` | After every refresh, waits for the GitHub Pages deployment of the latest commit and re-runs it if it failed (up to twice). A Pages deployment sometimes fails on GitHub's side, and no later run would retry it, because later runs find nothing new to commit. Needs the workflow's `actions: write` permission; never fails the run. |
 | `notify.py` | Compares `index.json` before and after the run and sends one ntfy push per new game: up to three per run, plus one summary message if there are more. It first waits (up to 7 minutes) until the published site lists those games, because GitHub Pages deploys a minute or so after the push, and a tap on an earlier notification would open a site without the game. |
 | `build_book.py` | Builds `data/book.json` from the Lichess chess-openings dataset. Run by hand when you want a newer list. |
-| `docs/index.html` | The whole interface: four pages, the charts and the practice modes. Plain JavaScript, no build step. |
+| `docs/index.html` | The whole interface: four pages, the charts and the practice modes. Plain JavaScript, no build step. The page background is set inline and the Google Fonts stylesheet loads without blocking, so a slow or unreachable font host cannot leave a blank white page. |
 | `docs/board.js` | The chess board: piece sets, themes, drag and drop, arrows, sounds, and the promotion picker (queen, knight, rook, bishop). |
 | `docs/vendor/chess.js` | [chess.js](https://github.com/jhlywa/chess.js) (BSD-2-Clause), used for legal moves on the practice and retry boards. |
 | `.github/workflows/refresh.yml` | The schedule, the quiet hours, and the steps below. |
 | `.github/workflows/tests.yml` | The quick checks (Python and browser tests, no Stockfish): on pull requests and on pushes that change code, tests or the page. |
-| `tests/` | Unit tests for `review.py`, `coach.py`, `signals.py` and `notify.py`; `tests/fixtures/` holds three saved reviews they run on; `tests/e2e/` holds the Playwright browser tests. |
+| `tests/` | Unit tests for `review.py`, `coach.py`, `signals.py`, `notify.py` and `ensure_pages.py`; `tests/fixtures/` holds three saved reviews they run on; `tests/e2e/` holds the Playwright browser tests. |
 
 ## What one refresh run does
 
@@ -85,13 +86,14 @@ flowchart TD
   E --> F["signals.py refits the model"]
   F --> G{"Anything changed?"}
   G -->|yes| H["Commit docs/ and push;<br/>GitHub Pages redeploys"]
-  G -->|no| J
-  H --> J["notify.py: waits until the site lists the game,<br/>then one push per new game, if any"]
+  G -->|no| K
+  H --> K["ensure_pages.py: waits for the Pages deployment<br/>and re-runs it if it failed"]
+  K --> J["notify.py: waits until the site lists the game,<br/>then one push per new game, if any"]
 
   classDef step fill:#e3f2fd,stroke:#1e88e5,color:#1b1f23
   classDef ask fill:#fff8e1,stroke:#c48d2c,color:#1b1f23
   classDef stop fill:#eceff1,stroke:#607d8b,color:#1b1f23
-  class A,C,D,E,F,H,J step
+  class A,C,D,E,F,H,J,K step
   class B,G ask
   class Z stop
 ```
@@ -170,7 +172,7 @@ Practice progress, board settings and your Learn mode choice live in your browse
 
 1. Create a GitHub repository and push this folder to it.
 2. Repository Settings, Pages: deploy from branch `main`, folder `/docs`.
-3. Repository Settings, Actions, General: workflow permissions "Read and write" (the workflow also asks for `contents: write` itself).
+3. Repository Settings, Actions, General: workflow permissions "Read and write" (the workflow also asks for `contents: write` and `actions: write` itself; the second lets it re-run a failed Pages deployment).
 4. Actions tab, "Refresh game reviews", Run workflow.
 5. For push notifications, install the ntfy app and subscribe to the topic named in `refresh.yml`. To make it private, add a repository secret `NTFY_TOPIC` with a topic of your choosing; the workflow uses it instead and you subscribe to that.
 
@@ -196,7 +198,7 @@ python -m http.server -d docs 8000
 python -m unittest discover tests
 ```
 
-Use `--pgn file.pgn` to review a local PGN file instead of fetching from Chess.com. Use `--reannotate` to redo the notes, grades and statistics of every saved review from its saved engine lines, with no network and no engine (this is also what every refresh does for old games). Run the tests with `python -m unittest discover tests`; for the browser tests (62: layout at ten window sizes from 320 × 700 to 1920 × 1080, navigation and history, Learn mode, the games drawer, the timeline, practice sessions, promotion, settings, load failures and accessibility) run `npm i playwright && npx playwright install chromium`, then `python tests/e2e/build_site.py /tmp/site && node tests/e2e/run.mjs /tmp/site`. `build_site.py` only empties a folder that an earlier run of it made (it leaves a marker file), and refuses the project, `docs/`, their parent folders and any folder with other files in it. For a faster first run on a machine with several cores, start one process per core with `--threads 1 --shard K/N` (K = 0 to N-1), then run once more without `--shard` to write `index.json`. If you change grading or explanation logic in `review.py`, bump its `VERSION` so saved games are re-analysed; changes in `coach.py` need no engine time and apply to old games on the next run.
+Use `--pgn file.pgn` to review a local PGN file instead of fetching from Chess.com. Use `--reannotate` to redo the notes, grades and statistics of every saved review from its saved engine lines, with no network and no engine (this is also what every refresh does for old games). Run the tests with `python -m unittest discover tests`; for the browser tests (63: layout at ten window sizes from 320 × 700 to 1920 × 1080, navigation and history, Learn mode, the games drawer, the timeline, practice sessions, promotion, settings, load failures and accessibility) run `npm i playwright && npx playwright install chromium`, then `python tests/e2e/build_site.py /tmp/site && node tests/e2e/run.mjs /tmp/site`. `build_site.py` only empties a folder that an earlier run of it made (it leaves a marker file), and refuses the project, `docs/`, their parent folders and any folder with other files in it. For a faster first run on a machine with several cores, start one process per core with `--threads 1 --shard K/N` (K = 0 to N-1), then run once more without `--shard` to write `index.json`. If you change grading or explanation logic in `review.py`, bump its `VERSION` so saved games are re-analysed; changes in `coach.py` need no engine time and apply to old games on the next run.
 
 ## Saved reviews are protected
 

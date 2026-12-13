@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: write      # lets ensure_pages.py re-run a GitHub Pages deployment that failed
 
 concurrency:
   group: refresh
@@ -75,6 +76,14 @@ jobs:
           git config user.email "review-bot@users.noreply.github.com"
           git add -A docs
           git diff --cached --quiet || (git commit -m "Update game reviews" && git push)
+
+      - name: Make sure GitHub Pages published the latest commit
+        if: steps.gate.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # A Pages deployment sometimes fails on GitHub's side, and no later run would retry it (they find nothing new to
+        # commit). This waits for the deployment of the latest commit and re-runs it if it failed. It never fails the run.
+        run: python ensure_pages.py --repo "$GITHUB_REPOSITORY" --sha "$(git rev-parse HEAD)" || echo "::warning::could not confirm the GitHub Pages deployment"
 
       - name: Notify about new games
         if: steps.gate.outputs.go == 'true'
