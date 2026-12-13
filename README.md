@@ -4,6 +4,7 @@ A Lichess / Chess.com-style Game Review for one player's rapid and blitz games, 
 
 - `review.py` fetches the player's latest rapid and blitz games (up to 200) from the public Chess.com API and runs Stockfish on every move: depth 14 with the top two moves, and a re-check at depth 18 with the top three moves whenever a move looks like a mistake. It stores evals, 14-move engine lines, clock times and time spent per move, and writes one file per game.
 - `coach.py` grades and explains the moves without the engine (see below) and builds the summaries for the patterns, openings and practice pages.
+- `signals.py` fits the danger-signal model on the stored games (numpy, a few seconds, no engine) and writes `docs/signals.json`, including the spot-the-danger positions and a month-by-month history that is kept as old games roll out.
 - `docs/index.html` is the page. It reads `docs/index.json`, then `docs/g/<game id>.json` for the game you open. No build step.
 - `.github/workflows/refresh.yml` runs `review.py` every 15 minutes (not from 2am to 10am US Eastern), commits `docs/`, and sends a push notification through ntfy.sh for each new game. GitHub Pages serves `docs/`.
 
@@ -11,9 +12,11 @@ A Lichess / Chess.com-style Game Review for one player's rapid and blitz games, 
 
 - **Summary at the top of each game:** the result and how it ended, both players with rating, your rating change and accuracy, a short comment on how the game went, and counts of your best, excellent, mistake, blunder and miss moves. Click a count to step through those moves, or "Show the turning point" to jump to the move that decided the game.
 - **Game review:** board with eval bar and graph, the better move as an arrow, clocks, a grade for every move (great, best, excellent, good, inaccuracy, mistake, blunder, plus book and miss), a note on every move, the time spent on each move, where the game left opening theory, and "Find the better move yourself".
+- **Your danger signals** (top of the patterns page): a small model trained on your own moves that finds the situations in which *you* make more mistakes than in similar positions, such as right after your opponent's mistake or with a piece already loose. Each comes with how much it raises your mistake chance, a likely range, a habit to build, examples and a month-by-month trend.
 - **Your patterns:** your mistakes grouped by cause, each with a habit to build and examples; mistakes and accuracy by game phase; what differed in mistakes with no tactic; mistake rate by time spent and by clock left.
 - **Openings:** your first moves as White and replies as Black with results, results by opening, and the positions where you leave theory, with the book moves you could have played.
-- **Practice:** positions from your own mistakes where one move clearly stood out. Spaced repetition (1, 3, 7, 21, 60 days), saved in the browser.
+- **Practice:** positions from your own mistakes where one move clearly stood out. Spaced repetition (1, 3, 7, 21, 60 days), saved in the browser. A focus menu narrows them to positions where your danger signals were present.
+- **Spot the danger** (in Practice): positions from your games just after your opponent moved; click every piece of yours that is loose (undefended and attacked, or attacked by a cheaper piece), or say nothing is.
 - The All / Rapid / Blitz switch filters every page.
 
 ## Set up
@@ -61,3 +64,10 @@ Use `--pgn file.pgn` to review a local PGN file instead of fetching from Chess.c
 - Every other move gets short facts: develops, castles, captures, recaptures, attacks, defends, blocks, passed-pawn pushes, rooks on open files.
 
 `data/book.json` (opening positions from the Lichess chess-openings dataset, CC0) powers the "Book move" label and the Openings page; rebuild it with `python build_book.py`.
+
+## Danger signals: how the model works
+
+- Data: every one of your non-book moves in a position that was still undecided (evaluation within ±5). Outcome: was the move a mistake or blunder.
+- Model: a logistic regression with a small ridge penalty. Controls, so hard positions are compared with hard positions: your winning chances before the move (in bands), the number of legal moves, opening or endgame, being in check, blitz or rapid. Signals: time spent (under 3 s, 30 s or more), clock under 15%, your opponent just captured, a piece of yours newly or already loose, queen or pawn move, capture, check, 2+ points ahead, right after your own or your opponent's mistake, the game after a loss within 30 minutes, fourth game or later in a row.
+- Effect: your mistake chance on the moves with a signal, divided by the model's estimate for the same moves without it. Likely range: the middle 95% of 300 re-fits on games drawn at random with replacement. Clear at 1.3× or more with the whole range above 1.0×.
+- These are patterns, not proven causes. With about 200 games, effects under about 1.3× are not reliable.

@@ -62,6 +62,11 @@ jobs:
         # rapid and blitz only; newest games first; stops starting new games after 35 minutes (the rest wait for the next run)
         run: python review.py --user "$CHESS_USER" --max-games 200 --time-budget 35 --out docs
 
+      - name: Update danger signals
+        if: steps.gate.outputs.go == 'true'
+        # a small model of when you make mistakes, re-fitted on the stored games (a few seconds, no engine)
+        run: python signals.py --out docs
+
       - name: Commit updated reviews
         if: steps.gate.outputs.go == 'true'
         run: |
