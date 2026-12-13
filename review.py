@@ -324,6 +324,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--user", required=True)
     ap.add_argument("--pgn")
+    ap.add_argument("--reannotate", action="store_true",
+                    help="redo the coaching notes, grades and statistics of every saved review from its saved engine lines "
+                    "(no network, no engine) and rebuild the index")
     ap.add_argument("--max-games", type=int, default=200)
     ap.add_argument("--depth", type=int, default=14)
     ap.add_argument("--time-budget", type=float, default=0, help="minutes of engine time per run (0 = no limit); "
@@ -337,7 +340,10 @@ def main(argv=None):
     start = time.time()
     gdir = os.path.join(a.out, "g")
     os.makedirs(gdir, exist_ok=True)
-    if a.pgn:
+    local = bool(a.pgn or a.reannotate)  # work on what is on disk: no retention, nothing is pruned
+    if a.reannotate:
+        fetched = []
+    elif a.pgn:
         text = open(a.pgn, encoding="utf-8-sig").read()
         stream, fetched = io.StringIO(text), []
         while (g := chess.pgn.read_game(stream)) is not None:
@@ -403,11 +409,17 @@ def main(argv=None):
     if shard:
         print(f"shard {a.shard}: {len(games)} games ({reviewed} reviewed now)")
         return 0
+    if a.reannotate:
+        for g in stored_games(gdir):
+            game = coach.annotate_game(g)
+            if write_if_changed(os.path.join(gdir, game["id"] + ".json"), dump(game)):
+                changed = True
+            games.append(game)
     if not games:
         # nothing usable came in: leave every review, the index and the lessons exactly as they were
         print(f"nothing to update: {len(fetched)} games read, {bad} skipped, 0 reviewed; existing reviews are untouched", file=sys.stderr)
-        return 1 if a.pgn else 0
-    if a.pgn:
+        return 1 if local else 0
+    if local:
         games = stored_games(gdir)
     elif fetched:
         removed = prune(gdir, seen)
@@ -415,7 +427,7 @@ def main(argv=None):
             print(f"removed {len(removed)} reviews older than the latest {a.max_games} games", file=sys.stderr)
             changed = True
     legacy = os.path.join(a.out, "games.json")
-    if os.path.exists(legacy) and not a.pgn:
+    if os.path.exists(legacy) and not local:
         os.remove(legacy); changed = True
     engines = sorted({g.get("engine") for g in games if g.get("engine")})
     index = dict(user=a.user, engine=" / ".join(engines) or prev_index.get("engine", "Stockfish"),

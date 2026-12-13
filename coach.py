@@ -217,6 +217,12 @@ def analyse(before, ply, mover, mine):
     san = before.san(m)
     after = replay(before, pl[:1])
     found, meta = {}, {"lost": 0}
+    # net material of each line once the exchanges are over (the last quiet move), from this player's side
+    w1, l1, net_pl, q1 = tally(before, pl, me)
+    w2, l2, net_bl, q2 = tally(before, bl, me)
+
+    # "wins it" only when the line really ends behind in material once the exchanges are over; else "takes it"
+    won_it, wins_one = ("wins it", "wins one of them") if net_pl < 0 else ("takes it", "captures one of them")
 
     def add(tag, text):
         found.setdefault(tag, text)
@@ -257,13 +263,13 @@ def analyse(before, ply, mover, mine):
             how = "was undefended" if w[0] == "undefended" else f"could be taken by a {NAME[w[1]]}, which is worth less"
             meta["lost"] = VAL.get(victim.piece_type, 0)
             if sq == m.to_square:
-                add("hanging_piece", f"{san} puts {W.poss} {vn} where it can be captured: it {how}, and the engine line wins it ({after.san(r)}).")
+                add("hanging_piece", f"{san} puts {W.poss} {vn} where it can be captured: it {how}, and the engine line {won_it} ({after.san(r)}).")
             elif sq in threatened:
-                add("ignored_threat", f"{W.Poss} {vn} was already under attack and {san} did not deal with it: it {how}, and the engine line wins it ({after.san(r)}).")
+                add("ignored_threat", f"{W.Poss} {vn} was already under attack and {san} did not deal with it: it {how}, and the engine line {won_it} ({after.san(r)}).")
             else:
                 moved = before.piece_at(m.from_square)
                 if m.from_square in before.attackers(me, sq):
-                    add("left_undefended", f"The {pname(moved)} {W.subj} moved was defending {W.poss} {vn}. Without it the piece {how.replace('was ', 'is ')}, and the engine line wins it ({after.san(r)}).")
+                    add("left_undefended", f"The {pname(moved)} {W.subj} moved was defending {W.poss} {vn}. Without it the piece {how.replace('was ', 'is ')}, and the engine line {won_it} ({after.san(r)}).")
                 else:
                     add("hanging_piece", f"{san} leaves {W.poss} {vn} capturable: it {how} ({after.san(r)} in the engine line).")
     if len(pl) > 1:
@@ -274,15 +280,21 @@ def analyse(before, ply, mover, mine):
             tg = fork_targets(a2, r.to_square, me)
             if len(big(a2, tg)) >= 2 and attacker_safe(a2, r.to_square, opp) and captures_on(a2, pl[2:], set(tg), 1):
                 names = " and ".join(f"{pname(a2.piece_at(t))} on {chess.square_name(t)}" for t in tg[:3])
-                add("allowed_fork", f"{san} allows a fork: {after.san(r)} attacks {W.poss} {names} at once, and the engine line wins one of them.")
+                add("allowed_fork", f"{san} allows a fork: {after.san(r)} attacks {W.poss} {names} at once, and the engine line {wins_one}.")
         pinned_now = {s for s, p in a2.piece_map().items() if p.color == me and p.piece_type != chess.KING and a2.is_pinned(me, s)}
         pinned_then = {s for s in pinned_now if after.is_pinned(me, s)}
         for s in pinned_now - pinned_then:
-            if VAL[a2.piece_type_at(s)] >= 3 and r.to_square in a2.pin(me, s):
-                add("allowed_pin", f"Allows a pin: {after.san(r)} pins {W.poss} {pname(a2.piece_at(s))} on {chess.square_name(s)} to {W.poss} king, so it cannot move.")
-                break
-    w1, l1, net_pl, q1 = tally(before, pl, me)
-    w2, l2, net_bl, q2 = tally(before, bl, me)
+            if VAL[a2.piece_type_at(s)] < 3 or r.to_square not in a2.pin(me, s):
+                continue
+            legal = [mv for mv in a2.legal_moves if mv.from_square == s]  # `me` is to move in a2
+            if any(mv.to_square == r.to_square for mv in legal):
+                continue  # the pinned piece can simply take the pinning piece, so the pin is not a problem
+            used = captures_on(a2, pl[2:], {s}, 1) or net_bl - net_pl >= 2  # the engine line wins the piece or material
+            if not used:
+                continue
+            moves = "so it cannot move" if not legal else "so it can only move along that line"
+            add("allowed_pin", f"Allows a pin: {after.san(r)} pins {W.poss} {pname(a2.piece_at(s))} on {chess.square_name(s)} to {W.poss} king, {moves}.")
+            break
     promo = any(mv.promotion for mv in pl[:8] + bl[:8])
     if net_bl - net_pl >= 2 and not promo:
         upto = " ".join(why["pl"][:max(q1, 1)])
@@ -298,36 +310,43 @@ def analyse(before, ply, mover, mine):
         if before.is_capture(best) and best.to_square != m.to_square:
             t = before.piece_at(best.to_square)
             w = weak(before, best.to_square, opp)
-            if t and w and not (len(bl) > 1 and bb.is_capture(bl[1]) and bl[1].to_square == best.to_square):
+            if t and w and net_bl > 0 and net_bl > net_pl and not (len(bl) > 1 and bb.is_capture(bl[1]) and bl[1].to_square == best.to_square):
                 how = "undefended" if w[0] == "undefended" else f"defended but worth more than your {NAME[w[1]]}"
                 add("missed_capture", f"Missed a capture: the {pname(t)} on {chess.square_name(best.to_square)} was {how}, and {before.san(best)} wins it.")
         bp = bb.piece_at(best.to_square)
         if bp and bp.piece_type != chess.KING:
             tg = fork_targets(bb, best.to_square, opp)
-            if len(big(bb, tg)) >= 2 and attacker_safe(bb, best.to_square, me) and captures_on(bb, bl[1:], set(tg), 1):
+            if len(big(bb, tg)) >= 2 and attacker_safe(bb, best.to_square, me) and captures_on(bb, bl[1:], set(tg), 1) and net_bl > net_pl:
                 names = " and ".join(f"{pname(bb.piece_at(t))} on {chess.square_name(t)}" for t in tg[:3])
                 add("missed_fork", f"Missed a fork: {before.san(best)} attacks the {names} at once.")
         # the better move is quiet but attacks something the engine line then wins
         if not before.is_capture(best) and not promo:
             cb = [c for c in my_caps(before, bl, me) if c[0] >= 2 and VAL.get(c[2].piece_type, 0) >= 3]
-            cp = sum(VAL.get(c[2].piece_type, 0) for c in my_caps(before, pl, me) if VAL.get(c[2].piece_type, 0) >= 3)
-            if cb and VAL[cb[0][2].piece_type] > cp:
+            if cb:
                 i, mv, pc = cb[0]
                 recapture = i >= 1 and replay(before, bl[:i - 1]).is_capture(bl[i - 1]) and bl[i - 1].to_square == mv.to_square
-                if not recapture:
-                    t = chess.square_name(mv.to_square)
-                    bb2 = replay(before, bl[:1])
-                    direct = mv.to_square in bb2.attacks(best.to_square) if bb2.piece_at(best.to_square) else False
-                    opened = mv.from_square != best.to_square and mv.from_square not in before.attackers(me, mv.to_square) \
-                        and mv.from_square in bb2.attackers(me, mv.to_square)
-                    san_cap = replay(before, bl[:i]).san(mv)
+                t = chess.square_name(mv.to_square)
+                bb2 = replay(before, bl[:1])
+                now = bb2.piece_at(mv.to_square)  # is the target already on that square after the better move?
+                on_square = bool(now) and now.color == opp and now.piece_type == pc.piece_type
+                direct = on_square and mv.to_square in bb2.attacks(best.to_square) if bb2.piece_at(best.to_square) else False
+                opened = on_square and mv.from_square != best.to_square and mv.from_square not in before.attackers(me, mv.to_square) \
+                    and mv.from_square in bb2.attackers(me, mv.to_square)
+                san_cap = replay(before, bl[:i]).san(mv)
+                if not recapture and net_bl >= 2 and net_bl - net_pl >= 2:
+                    # winning material: still ahead once the exchanges in the line are over
                     if direct:
                         how2 = f"{before.san(best)} attacks the {pname(pc)} on {t}"
                     elif opened:
                         how2 = f"{before.san(best)} opens a discovered attack on the {pname(pc)} on {t}"
                     else:
-                        how2 = f"{before.san(best)} sets up a win of the {pname(pc)} on {t}"
-                    add("missed_win", f"Missed a chance to win a {pname(pc)}: {how2}, and the engine line takes it ({san_cap}).")
+                        how2 = f"{before.san(best)} sets up a win of a {pname(pc)}"
+                    add("missed_win", f"Missed a chance to win a {pname(pc)}: {how2}, and the engine line takes it ({san_cap}) and ends {net_bl} points of material up.")
+                elif direct and abs(net_bl) < 2 and len(bl) > i + 1 and replay(before, bl[:i + 1]).is_capture(bl[i + 1]) \
+                        and bl[i + 1].to_square == mv.to_square:
+                    # an exchange, not a win: the capture is taken back at once
+                    add("missed_threat", f"The better move {before.san(best)} attacks the {pname(pc)} on {t}. The engine line trades it off "
+                        f"({san_cap} {replay(before, bl[:i + 1]).san(bl[i + 1])}) rather than winning material.")
         if not before.is_capture(best) and bb.piece_at(best.to_square) and not promo:
             for t in bb.attacks(best.to_square):
                 tp = bb.piece_at(t)
