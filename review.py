@@ -6,7 +6,7 @@
 Writes DIR/g/<game id>.json (one file per game), DIR/index.json (summaries for the lists, patterns, openings and
 practice pages) and DIR/lessons.json. Games already reviewed with the current VERSION are reused (incremental).
 """
-import argparse, glob, io, json, math, os, shutil, sys, time, urllib.request
+import argparse, glob, hashlib, io, json, math, os, re, shutil, sys, time, urllib.request
 import chess, chess.engine, chess.pgn
 import coach
 
@@ -252,7 +252,75 @@ def write_if_changed(path, text):
     return True
 
 
-def main():
+SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def game_id(g):
+    """Chess.com games are named by the last part of their Link header. A game without a usable Link gets a
+    stable id made from its players, date, time control, result and moves, so importing it twice gives one file."""
+    link = g.headers.get("Link", "").rstrip("/").rsplit("/", 1)[-1]
+    if SAFE_ID.match(link):
+        return link
+    h = g.headers
+    key = [h.get(k, "") for k in ("White", "Black", "Date", "UTCDate", "StartTime", "UTCTime", "EndTime", "TimeControl", "Result")]
+    key.append(" ".join(m.uci() for m in g.mainline_moves()))
+    return "local-" + hashlib.sha1("|".join(key).lower().encode("utf-8")).hexdigest()[:16]
+
+
+def check_game(g, user):
+    """None if this game can be reviewed for the user, otherwise the reason it is skipped."""
+    if g is None:
+        return "not a readable PGN game"
+    h = g.headers
+    if h.get("Variant", "Standard").lower() not in ("standard", "chess"):
+        return f"variant {h.get('Variant')} is not standard chess"
+    if "FEN" in h or h.get("SetUp") == "1":
+        return "starts from a custom position"
+    if g.errors:
+        return f"PGN errors ({g.errors[0]})"[:100]
+    if not any(True for _ in g.mainline_moves()):
+        return "no moves"
+    names = (h.get("White", "").lower(), h.get("Black", "").lower())
+    if user.lower() not in names:
+        return f"{user} did not play it ({h.get('White', '?')} vs {h.get('Black', '?')})"
+    return None
+
+
+def prune(gdir, keep):
+    """Automatic retention: delete reviews that dropped out of the latest games. Imported games are never pruned."""
+    removed = []
+    for f in sorted(glob.glob(os.path.join(gdir, "*.json"))):
+        gid = os.path.basename(f)[:-5]
+        if gid in keep:
+            continue
+        try:
+            if json.load(open(f, encoding="utf-8")).get("source") == "import":
+                continue
+        except Exception:
+            pass
+        os.remove(f)
+        removed.append(gid)
+    return removed
+
+
+def open_engine(threads):
+    engine = chess.engine.SimpleEngine.popen_uci(SF)
+    engine.configure({"Threads": threads, "Hash": 256})
+    return engine, engine.id.get("name", "Stockfish")
+
+
+def stored_games(gdir):
+    """Every review on disk, newest first."""
+    out = []
+    for f in glob.glob(os.path.join(gdir, "*.json")):
+        try:
+            out.append(json.load(open(f, encoding="utf-8")))
+        except Exception:
+            print("skip unreadable file", os.path.basename(f), file=sys.stderr)
+    return sorted(out, key=lambda g: g.get("date") or "", reverse=True)
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--user", required=True)
     ap.add_argument("--pgn")
@@ -264,31 +332,39 @@ def main():
     ap.add_argument("--shard", help="K/N: review only every Nth game, starting at K (for parallel backfills); "
                     "writes the game files but not index.json")
     ap.add_argument("--out", required=True)
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     shard = tuple(int(x) for x in a.shard.split("/")) if a.shard else None
     start = time.time()
     gdir = os.path.join(a.out, "g")
     os.makedirs(gdir, exist_ok=True)
     if a.pgn:
-        text = open(a.pgn).read()
+        text = open(a.pgn, encoding="utf-8-sig").read()
         stream, fetched = io.StringIO(text), []
         while (g := chess.pgn.read_game(stream)) is not None:
             fetched.append((g, None, None))
     else:
         fetched = [(chess.pgn.read_game(io.StringIO(p)), tcl, rd) for p, tcl, rd in fetch_games(a.user, a.max_games)]
+    fetched = fetched[:a.max_games]
     engine, eng = None, None
     index_path = os.path.join(a.out, "index.json")
     try:
         prev_index = json.load(open(index_path))
     except Exception:
         prev_index = {}
-    games, changed, reviewed, skipped = [], False, 0, 0
+    games, changed, reviewed, skipped, bad = [], False, 0, 0, 0
+    seen = set()  # ids of every game in this run, also those that could not be reviewed (retention keeps them)
     try:
-        for n, (g, tcl, rd) in enumerate(fetched[:a.max_games]):
-            if g is None or (shard and n % shard[1] != shard[0]):
+        for n, (g, tcl, rd) in enumerate(fetched):
+            if shard and n % shard[1] != shard[0]:
                 continue
-            gid = g.headers.get("Link", "").rsplit("/", 1)[-1]
-            if not gid:
+            gid = game_id(g) if g is not None else None
+            if gid:
+                dup = gid in seen
+                seen.add(gid)
+            why = check_game(g, a.user) or ("same game twice in this run" if dup else None)
+            if why:
+                bad += 1
+                print(f"skip game {n + 1}{' ' + gid if gid else ''}: {why}", file=sys.stderr)
                 continue
             path = os.path.join(gdir, gid + ".json")
             try:
@@ -302,19 +378,20 @@ def main():
                 if not old:
                     continue
                 game = old  # older review kept until a later run re-does it
-            elif g.errors:
-                print("skip (parse errors)", gid, file=sys.stderr)
-                continue
             else:
                 if engine is None:
-                    engine = chess.engine.SimpleEngine.popen_uci(SF)
-                    engine.configure({"Threads": a.threads, "Hash": 256})
-                    eng = engine.id.get("name", "Stockfish")
+                    engine, eng = open_engine(a.threads)
                 t0 = time.time()
                 game = review(engine, g, a.user, a.depth, tcl)
                 game["engine"] = eng
                 reviewed += 1
-                print(f"reviewed {gid} in {time.time() - t0:.0f}s ({len(games) + 1}/{min(len(fetched), a.max_games)})", file=sys.stderr, flush=True)
+                print(f"reviewed {gid} in {time.time() - t0:.0f}s ({len(games) + 1}/{len(fetched)})", file=sys.stderr, flush=True)
+            game["id"] = gid
+            if a.pgn:  # imported games stay until you remove them; automatic retention only prunes Chess.com games
+                if not old or old.get("source") == "import":
+                    game["source"] = "import"
+            else:
+                game.pop("source", None)
             game["rating_diff"] = rd
             game = coach.annotate_game(game)
             if write_if_changed(path, dump(game)):
@@ -325,13 +402,20 @@ def main():
             engine.quit()
     if shard:
         print(f"shard {a.shard}: {len(games)} games ({reviewed} reviewed now)")
-        return
-    keep = {g["id"] for g in games}
-    for f in glob.glob(os.path.join(gdir, "*.json")):
-        if os.path.basename(f)[:-5] not in keep:
-            os.remove(f); changed = True
+        return 0
+    if not games:
+        # nothing usable came in: leave every review, the index and the lessons exactly as they were
+        print(f"nothing to update: {len(fetched)} games read, {bad} skipped, 0 reviewed; existing reviews are untouched", file=sys.stderr)
+        return 1 if a.pgn else 0
+    if a.pgn:
+        games = stored_games(gdir)
+    elif fetched:
+        removed = prune(gdir, seen)
+        if removed:
+            print(f"removed {len(removed)} reviews older than the latest {a.max_games} games", file=sys.stderr)
+            changed = True
     legacy = os.path.join(a.out, "games.json")
-    if os.path.exists(legacy):
+    if os.path.exists(legacy) and not a.pgn:
         os.remove(legacy); changed = True
     engines = sorted({g.get("engine") for g in games if g.get("engine")})
     index = dict(user=a.user, engine=" / ".join(engines) or prev_index.get("engine", "Stockfish"),
@@ -341,8 +425,9 @@ def main():
         index["generated"] = time.strftime("%b %d, %H:%M UTC", time.gmtime())
     write_if_changed(index_path, dump(index))
     write_if_changed(os.path.join(a.out, "lessons.json"), dump({k: list(v) for k, v in coach.LESSONS.items()}))
-    print(f"wrote {len(games)} games ({reviewed} reviewed now, {skipped} waiting for a later run)")
+    print(f"wrote {len(games)} games ({reviewed} reviewed now, {skipped} waiting for a later run, {bad} skipped as invalid)")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
