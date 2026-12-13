@@ -809,6 +809,11 @@ function sigCard(k,v){ const L=sigL(k), mc=monthCells(k).filter(c=>c.t!=='–');
   <div class="ex">${ex}</div></article>`; }
 function signalsSection(){
   if(!SIG) return '';
+  const st=SIG.status;
+  if(st&&st.state&&st.state!=='ok'){  // not enough data yet, or the model could not run: say so instead of showing empty tables
+    const prog=st.state==='insufficient'?`<p class="note" id="sigprog">Games: ${st.games} of ${st.need_games} needed · Moves in undecided positions: ${st.moves} of ${st.need_moves} needed</p>`:'';
+    return `<section class="card pad sigs" aria-label="Your danger signals"><h2 class="h">Your danger signals</h2><p class="lead2" id="sigmsg">${esc(st.message||'Not available yet.')}</p>${prog}</section>`;
+  }
   const all=Object.entries(SIG.signals), by=v=>all.filter(([k,x])=>x.verdict===v).sort((a,b)=>Math.abs(Math.log(b[1].ratio))-Math.abs(Math.log(a[1].ratio)));
   const danger=by('danger'), maybe=by('maybe'), steady=by('steady'), none=all.filter(([k,x])=>x.verdict==='none'||x.verdict==='too_few');
   const row=([k,v])=>`<tr><td>${esc(sigL(k)[0])}</td><td>${v.ratio!=null?xfmt(v.ratio):'–'}</td><td>${v.lo!=null&&v.verdict!=='too_few'?xfmt(v.lo)+' to '+xfmt(v.hi):'–'}</td><td>${v.n}</td></tr>`;

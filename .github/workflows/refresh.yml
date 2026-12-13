@@ -64,8 +64,9 @@ jobs:
 
       - name: Update danger signals
         if: steps.gate.outputs.go == 'true'
-        # a small model of when you make mistakes, re-fitted on the stored games (a few seconds, no engine)
-        run: python signals.py --out docs
+        # a small model of when you make mistakes, re-fitted on the stored games (a few seconds, no engine).
+        # It must never stop the reviews from being committed: if it fails, the previous signals.json stays.
+        run: python signals.py --out docs || echo "::warning::signals.py failed; the previous signals.json is kept"
 
       - name: Commit updated reviews
         if: steps.gate.outputs.go == 'true'

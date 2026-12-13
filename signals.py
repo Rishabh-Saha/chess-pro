@@ -16,17 +16,24 @@ For each signal it reports how much more (or less) likely a mistake was in simil
 signals, a month-by-month history (kept across runs, since only the latest games are stored), tags for
 the practice positions, and "spot the danger" drills.
 """
-import argparse, datetime, json, math, os
+import argparse, datetime, json, math, os, sys
 from collections import Counter, defaultdict
 
 import chess
-import numpy as np
+
+try:
+    import numpy as np
+except ImportError:  # the model is optional: without numpy the page just says so
+    np = None
 
 import coach
 
 VERSION = 1
 UNDECIDED = 500           # centipawns: only moves where the game was still in play
 MIN_N = 60                # moves needed before a signal is judged
+MIN_MOVES = 150           # undecided moves needed before the model is fitted at all
+MIN_GAMES = 8             # ... from at least this many games (the confidence ranges re-draw whole games)
+MIN_EVENTS = 10           # ... with at least this many mistakes and this many good moves
 CLEAR = 1.3               # an effect smaller than this is not called a habit
 BOOT = 300                # bootstrap re-fits
 SESSION_GAP = 30 * 60     # seconds between games that still count as one session
@@ -306,27 +313,89 @@ def drills(rows, limit=120):
     return out
 
 
-def main():
+def shortfall(data):
+    """None if there is enough data to fit the model, otherwise a dict saying what is missing."""
+    moves, games = len(data), len({r["g"] for r in data})
+    bad = sum(1 for r in data if r["bad"])
+    st = dict(state="insufficient", moves=moves, games=games, mistakes=bad, need_moves=MIN_MOVES, need_games=MIN_GAMES, need_events=MIN_EVENTS)
+    if not moves:
+        st["message"] = ("No moves yet in positions that were still undecided. Opening-book moves and positions that were already "
+                         f"won or lost are not used. Review at least {MIN_GAMES} games and this section will fill in.")
+    elif moves < MIN_MOVES or games < MIN_GAMES or min(bad, moves - bad) < MIN_EVENTS:
+        st["message"] = (f"Not enough games yet: {games} game{'s' if games != 1 else ''} and {moves} move{'s' if moves != 1 else ''} in undecided positions "
+                         f"({bad} mistake{'s' if bad != 1 else ''}). The model needs at least {MIN_GAMES} games and {MIN_MOVES} moves, with at least "
+                         f"{MIN_EVENTS} mistakes and {MIN_EVENTS} good moves, before it can say anything reliable.")
+    else:
+        return None
+    return st
+
+
+def empty_result(rows, data, status, history):
+    """A valid signals.json with no signals: what the page shows when the model cannot be trusted or cannot run."""
+    bad = [1 if r["bad"] else 0 for r in data]
+    totals = dict(moves=len(data), mistakes=sum(bad), rate=round(sum(bad) / len(data), 3) if data else 0.0,
+                  games=len({r["g"] for r in data}))
+    return dict(v=VERSION, status=status, totals=totals, labels={k: list(v) for k, v in SIGNALS.items()}, controls=list(CONTROLS.values()),
+                signals={k: dict(n=0, verdict="too_few") for k in SIGNALS}, months=months(data, bad, {}, history), tags={},
+                drills=drills(rows) if rows else [], clear=CLEAR, undecided=UNDECIDED)
+
+
+def write_if_changed(path, out):
+    text = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
+    if not os.path.exists(path) or open(path, encoding="utf-8").read() != text:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
-    a = ap.parse_args()
-    idx = json.load(open(os.path.join(a.out, "index.json")))
+    a = ap.parse_args(argv)
+    try:
+        with open(os.path.join(a.out, "index.json"), encoding="utf-8") as fh:
+            idx = json.load(fh)
+    except (OSError, ValueError) as e:
+        print(f"signals: no usable index.json ({e}); nothing to do")
+        return 0
     games = {}
-    for s in idx["games"]:
+    for s in idx.get("games", []):
         try:
-            games[s["id"]] = json.load(open(os.path.join(a.out, "g", s["id"] + ".json"), encoding="utf-8"))
-        except OSError:
+            with open(os.path.join(a.out, "g", s["id"] + ".json"), encoding="utf-8") as fh:
+                games[s["id"]] = json.load(fh)
+        except (OSError, ValueError):
             pass
     path = os.path.join(a.out, "signals.json")
     try:
-        old = json.load(open(path))
-    except Exception:
+        with open(path, encoding="utf-8") as fh:
+            old = json.load(fh)
+    except (OSError, ValueError):
         old = {}
     user = idx.get("user") or ""
     history = history_for(old, user)
-    sess = sessions(idx["games"], games)
+    sess = sessions(idx.get("games", []), games)
     rows = [r for g in games.values() for r in move_rows(g, sess)]
-    data, y, sig, p0s, totals = model(rows)
+    data = [r for r in rows if r["undecided"]]
+    status = shortfall(data)
+    if status is None and np is None:
+        status = dict(state="unavailable", message="The danger-signal model needs numpy, which is not installed here. It will run once it is.")
+    if status is None:
+        try:
+            data, y, sig, p0s, totals = model(rows)
+        except Exception as e:  # never fail the refresh because the statistics could not be fitted
+            status = dict(state="unavailable", message=f"The danger-signal model could not be fitted this time ({type(e).__name__}). "
+                          "It will try again on the next refresh.")
+            print(f"signals: model failed: {type(e).__name__}: {e}", file=sys.stderr)
+    if status is not None:
+        keep_old = status["state"] == "unavailable" and old.get("signals") and old.get("status", {}).get("state", "ok") == "ok" \
+            and (not old.get("user") or old["user"].lower() == user.lower())
+        if keep_old:  # the last good results are better than an apology
+            print(f"signals: {status['message']} Keeping the previous results.")
+            return 0
+        out = empty_result(rows, data, status, history)
+        out["user"] = user
+        write_if_changed(path, out)
+        print(f"signals: {status['state']}: {status['message']}")
+        return 0
     active = {k for k, v in sig.items() if v["verdict"] in ("danger", "maybe")}
     for k, v in sig.items():
         ex = sorted((r for r in data if r["f"][k] and r["bad"]), key=lambda r: -r["loss"])[:3]
@@ -339,17 +408,15 @@ def main():
             t = [k for k in SIGNALS if r["f"][k] and k in active]
             if t:
                 tags[pz["id"]] = t
-    out = dict(v=VERSION, user=user, totals=totals, labels={k: list(v) for k, v in SIGNALS.items()}, controls=list(CONTROLS.values()),
-               signals=sig, months=months(data, y, p0s, history), tags=tags, drills=drills(rows),
+    out = dict(v=VERSION, user=user, status=dict(state="ok"), totals=totals, labels={k: list(v) for k, v in SIGNALS.items()},
+               controls=list(CONTROLS.values()), signals=sig, months=months(data, y, p0s, history), tags=tags, drills=drills(rows),
                clear=CLEAR, undecided=UNDECIDED)
-    text = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
-    if not os.path.exists(path) or open(path, encoding="utf-8").read() != text:
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(text)
+    write_if_changed(path, out)
     found = sorted((v["ratio"], k) for k, v in sig.items() if v["verdict"] == "danger")
     print(f"signals: {totals['moves']} moves, {totals['mistakes']} mistakes; clear: {', '.join(k for _, k in reversed(found)) or 'none'}; "
           f"{len(out['drills'])} drills, {len(tags)} tagged practice positions")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
