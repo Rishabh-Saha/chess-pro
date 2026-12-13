@@ -61,15 +61,17 @@ Blue boxes run inside the GitHub Actions job (`refresh.yml`, every 15 minutes, n
 
 | Part | What it does |
 |---|---|
-| `review.py` | Fetches up to 200 rapid and blitz games (Chess.com API, newest first) and runs Stockfish on every move: depth 14 with the top two moves, then a depth-18 re-check with the top three whenever a move looks like a mistake. Stores evals, 14-move engine lines, clocks and time per move, one file per game. Skips games it already reviewed at the current `VERSION`. |
+| `review.py` | Fetches up to 200 rapid and blitz games (Chess.com API, newest first) and runs Stockfish on every move: depth 14 with the top two moves, then a depth-18 re-check with the top three whenever a move looks like a mistake. Stores evals, 14-move engine lines, clocks and time per move, one file per game. Reuses a saved review only if it is the current `VERSION` and was analysed at least as deeply as requested; it checks every game before writing anything and never deletes reviews it did not replace (see "Saved reviews are protected" below). |
 | `coach.py` | Works only from the stored engine lines, so it needs no engine and re-runs on every game every refresh. Grades moves with Lichess's formulas, writes a note for every move, finds the tactic behind each mistake, builds the game summary and comment, and creates the practice puzzles. |
-| `signals.py` | Fits the "danger signals" model on the stored games and writes `docs/signals.json`, including the spot-the-danger positions. Keeps a month-by-month history as old games roll out of the latest 200. |
+| `signals.py` | Fits the "danger signals" model on the stored games and writes `docs/signals.json`, including the spot-the-danger positions. Keeps a month-by-month history as old games roll out of the latest 200. With too little data, or if fitting fails, it writes a valid file that says so instead of crashing. |
 | `notify.py` | Compares `index.json` before and after the run and sends one ntfy push per new game: up to three per run, plus one summary message if there are more. |
 | `build_book.py` | Builds `data/book.json` from the Lichess chess-openings dataset. Run by hand when you want a newer list. |
 | `docs/index.html` | The whole interface: four pages, the charts and the practice modes. Plain JavaScript, no build step. |
-| `docs/board.js` | The chess board: piece sets, themes, drag and drop, arrows, sounds. |
+| `docs/board.js` | The chess board: piece sets, themes, drag and drop, arrows, sounds, and the promotion picker (queen, knight, rook, bishop). |
 | `docs/vendor/chess.js` | [chess.js](https://github.com/jhlywa/chess.js) (BSD-2-Clause), used for legal moves on the practice and retry boards. |
 | `.github/workflows/refresh.yml` | The schedule, the quiet hours, and the steps below. |
+| `.github/workflows/tests.yml` | The quick checks (Python and browser tests, no Stockfish): on pull requests and on pushes that change code, tests or the page. |
+| `tests/` | Unit tests for `review.py`, `coach.py` and `signals.py`; `tests/fixtures/` holds three saved reviews they run on; `tests/e2e/` holds the Playwright browser tests. |
 
 ## What one refresh run does
 
@@ -103,10 +105,10 @@ Measured on four cores locally, a game takes about 45 seconds. A run with a few 
 - **Your danger signals** (top of the patterns page): a small model trained on your own moves that finds the situations in which *you* make more mistakes than in similar positions, such as right after your opponent's mistake or with a piece already loose. Each comes with how much it raises your mistake chance, a likely range, a habit to build, examples and a month-by-month trend.
 - **Your patterns:** your mistakes grouped by cause, each with a habit to build and examples; mistakes and accuracy by game phase; what differed in mistakes with no tactic; mistake rate by time spent and by clock left.
 - **Openings:** your first moves as White and replies as Black with results, results by opening, and the positions where you leave theory, with the book moves you could have played.
-- **Practice:** positions from your own mistakes where one move clearly stood out. Spaced repetition (1, 3, 7, 21, 60 days). A focus menu narrows them to positions where your danger signals were present. A wrong move is shown and then taken back; a right one stays, and after the engine's top move the engine's reply is played.
+- **Practice:** positions from your own mistakes where one move clearly stood out. Spaced repetition (1, 3, 7, 21, 60 days). A focus menu narrows them to positions where your danger signals were present. A wrong move is shown and then taken back; a right one stays, and after the engine's top move the engine's reply is played. When a pawn reaches the last rank a picker asks for queen, knight, rook or bishop, and the answer must match the whole move: a queen does not count as a knight promotion.
 - **Spot the danger** (in Practice): positions from your games just after your opponent moved; click every piece of yours that is loose (undefended and attacked, or attacked by a cheaper piece), or say nothing is.
 - **Board:** classic open-licensed piece sets (cburnett and Merida, see `docs/pieces/README.md`), four colour themes, sliding moves, drag and drop or click-click with legal-move dots, check highlight, right-drag arrows and right-click circles, and short synthesised move sounds. The Board button opens the settings.
-- The All / Rapid / Blitz switch filters every page. `?g=<game id>` opens a game and `?view=patterns`, `openings` or `practice` opens a page; the notifications link to games this way.
+- The All / Rapid / Blitz switch filters every page: the open game stays if it fits, otherwise the newest matching game opens, and if none match the page says so. The danger-signal model is the exception: it always uses all rapid and blitz games, and the page says so. `?g=<game id>` opens a game and `?view=patterns`, `openings` or `practice` opens a page; the notifications link to games this way.
 
 Practice progress and board settings live in your browser's localStorage (`chess-review-practice-v1`, `chess-review-spot-v1`, `chess-review-board-v1`). Nothing is sent anywhere, and they are not shared between devices.
 
@@ -150,7 +152,13 @@ python -m http.server -d docs 8000
 python -m unittest discover tests
 ```
 
-Use `--pgn file.pgn` to review a local PGN file instead of fetching from Chess.com. For a faster first run on a machine with several cores, start one process per core with `--threads 1 --shard K/N` (K = 0 to N-1), then run once more without `--shard` to write `index.json`. If you change grading or explanation logic in `review.py`, bump its `VERSION` so saved games are re-analysed; changes in `coach.py` need no engine time and apply to old games on the next run.
+Use `--pgn file.pgn` to review a local PGN file instead of fetching from Chess.com. Use `--reannotate` to redo the notes, grades and statistics of every saved review from its saved engine lines, with no network and no engine (this is also what every refresh does for old games). Run the tests with `python -m unittest discover tests`; for the browser tests run `npm i playwright && npx playwright install chromium`, then `python tests/e2e/build_site.py /tmp/site && node tests/e2e/run.mjs /tmp/site`. For a faster first run on a machine with several cores, start one process per core with `--threads 1 --shard K/N` (K = 0 to N-1), then run once more without `--shard` to write `index.json`. If you change grading or explanation logic in `review.py`, bump its `VERSION` so saved games are re-analysed; changes in `coach.py` need no engine time and apply to old games on the next run.
+
+## Saved reviews are protected
+
+- **Imports:** a PGN without a `Link` header gets a stable id made from its players, date, time control, result and moves, so importing it twice gives one file. Games that cannot be reviewed (unreadable, no moves, a custom start position or variant, or the player did not play) are skipped with the reason printed. If nothing usable comes in, nothing is changed and the command exits with an error.
+- **Retention:** only an automatic fetch prunes, and only the player's own reviews that fell out of the latest 200. An empty or failed fetch deletes nothing. Games imported from a PGN carry `"source": "import"` and are never pruned. Another player's reviews are left alone and not listed.
+- **Reuse:** a saved review is reused only if it is the current `VERSION` and was analysed at least as deeply as requested (a higher `--depth` re-analyses). If the player changes, the engine lines are kept and the other side is shown; only the top-three alternatives for the new player's mistakes are computed again. The danger-signal history is dropped when the player changes.
 
 ## Notes on the numbers
 
@@ -165,6 +173,7 @@ Use `--pgn file.pgn` to review a local PGN file instead of fetching from Chess.c
 `coach.py` reads the engine lines already stored in each game file.
 
 - Mistakes get a note only when the position proves it: hanging pieces, ignored threats, pieces left undefended, forks, pins, back-rank and other mates, missed captures, forks, wins and mates, miscounted exchanges, and thrown-away advantages.
+- Material claims are counted to the last quiet move of the engine line, captures and recaptures included. A note says "wins" only when the line ends ahead, describes an even trade as a trade, says a piece "cannot move" only when it has no legal move, and names a square for a target only when the piece stands there at that point.
 - Mistakes with no tactic get a comparison of the played line and the better line: castling, development, king safety, pawn structure, piece activity. These are differences, not proven causes, and the page says so.
 - The summary comment is built from the win-chance curve: the move that swung the game most (theirs if you won, yours if you lost), named with the note for that move or, when no tactic was found, how the evaluation moved and what the engine line wins afterwards, plus a comeback, a clean game, a finish by checkmate or a lost-on-time-while-ahead when those happened.
 - Your rating change is this game's Chess.com rating minus the one after your previous game in the same time control (Chess.com reports ratings after the game).
@@ -178,6 +187,7 @@ Use `--pgn file.pgn` to review a local PGN file instead of fetching from Chess.c
 - Model: a logistic regression with a small ridge penalty. Controls, so hard positions are compared with hard positions: your winning chances before the move (in bands), the number of legal moves, opening or endgame, being in check, blitz or rapid. Signals: time spent (under 3 s, 30 s or more), clock under 15%, your opponent just captured, a piece of yours newly or already loose, queen or pawn move, capture, check, 2+ points ahead, right after your own or your opponent's mistake, the game after a loss within 30 minutes, fourth game or later in a row.
 - Effect: your mistake chance on the moves with a signal, divided by the model's estimate for the same moves without it. Likely range: the middle 95% of 300 re-fits on games drawn at random with replacement. Clear at 1.3× or more with the whole range above 1.0×.
 - These are patterns, not proven causes. With about 200 games, effects under about 1.3× are not reliable.
+- The model is only fitted with at least 8 games, 150 undecided moves, and 10 mistakes and 10 good moves. Below that, or if fitting fails, `signals.json` has `status.state` of `insufficient` or `unavailable` with a message, the page shows it, and a failed fit keeps the last good results.
 
 ## Credits and licences
 
