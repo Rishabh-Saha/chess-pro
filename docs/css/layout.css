@@ -20,12 +20,14 @@ a{color:inherit}
 /* ---------- header ---------- */
 .top{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:var(--s5);height:var(--hdr);padding:0 var(--s5);background:rgba(13,16,20,.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
 .brand{display:flex;align-items:center;gap:10px;color:var(--text);text-decoration:none;font:700 19px/1 var(--display);letter-spacing:.2px;white-space:nowrap}
+.brand{flex:0 1 auto;min-width:0}      /* a wide fallback font must shorten the name, never push the buttons off the screen */
+.brand span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .brand svg{width:30px;height:30px;flex:none}
 .tabs{display:flex;align-self:stretch;gap:var(--s1)}
 .tab{position:relative;padding:0 var(--s3);height:100%;border:0;background:none;color:var(--text2);font-weight:500;font-size:15px;transition:color var(--t1) var(--ease)}
 .tab:hover,.tab[aria-current="page"]{color:var(--text)}
 .tab[aria-current="page"]::after{content:"";position:absolute;left:var(--s3);right:var(--s3);bottom:-1px;height:2px;border-radius:2px 2px 0 0;background:var(--accent)}
-.top-r{margin-left:auto;display:flex;align-items:center;gap:var(--s2)}
+.top-r{margin-left:auto;display:flex;align-items:center;gap:var(--s2);flex:none}
 .iconbtn{display:grid;place-items:center;width:var(--tap);height:var(--tap);border:0;border-radius:var(--r2);background:none;color:var(--text2);transition:background var(--t1),color var(--t1)}
 .iconbtn:hover{background:var(--elev);color:var(--text)}
 .who-chip{display:inline-flex;align-items:center;height:32px;padding:0 var(--s3);border:1px solid var(--border);border-radius:var(--pill);color:var(--text2);font-size:13px;text-decoration:none;white-space:nowrap}

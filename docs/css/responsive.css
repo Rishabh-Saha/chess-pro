@@ -104,6 +104,8 @@
 }
 @media (max-width:360px){
   .rh-title{font-size:15px}
+  .brand{font-size:17px;gap:8px}
+  .brand svg{width:26px;height:26px}
   .tcbtn{padding-left:10px}
   .gpill{padding:0 8px;font-size:12px}
 }

@@ -852,6 +852,26 @@ await test('the data files are revalidated, so a browser that cached the old ind
     ok((HITS[f] || 0) > (before[f] || 0), `${f} was requested again`);
 });
 
+/* ---------------- a wide fallback font (the web fonts missing or not loaded yet) must not break the layout ---------------- */
+// DejaVu Sans is what a Linux runner falls back to, and it is much wider than the web fonts; it exposed a header that scrolled sideways at 320px.
+for (const [w, h] of [[320, 700], [360, 800]]) {
+  await test(`wide fallback font at ${w}px: nothing scrolls sideways on any page and the header buttons stay on screen`, async page => {
+    await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+      const s = document.createElement('style');
+      s.textContent = ':root{--display:"DejaVu Sans",sans-serif!important;--body:"DejaVu Sans",sans-serif!important;--mono:"DejaVu Sans Mono",monospace!important} html,body,button,input,select{font-family:"DejaVu Sans",sans-serif!important}';
+      document.head.appendChild(s);
+    }));
+    await open(page, `?g=${GAME.blackRapid}`);
+    await page.waitForTimeout(300);
+    for (const v of ['review', 'patterns', 'openings', 'practice']) {
+      await goView(page, v); await page.waitForTimeout(200);
+      eq(await overflow(page) <= 0, true, `no horizontal overflow on ${v} (${await overflow(page)}px too wide)`);
+    }
+    const right = await page.evaluate(() => Math.max(...[...document.querySelectorAll('.top-r > *')].map(e => e.getBoundingClientRect()).filter(b => b.width).map(b => b.right)));
+    ok(right <= w, `the header buttons end at ${Math.round(right)}px of ${w}`);
+  }, { viewport: { width: w, height: h } });
+}
+
 /* ---------------- the page must not depend on Google Fonts to appear ---------------- */
 await test('a font stylesheet that never answers does not leave the page blank or white', async page => {
   await page.route(/fonts\.(googleapis|gstatic)\.com/, () => { /* never answers */ });
