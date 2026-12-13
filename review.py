@@ -234,7 +234,7 @@ def review(engine, game, user, depth, time_class=None):
         time_control=h.get("TimeControl"), time_class=time_class or guess_class(h.get("TimeControl")),
         opening=h.get("ECOUrl", "").rsplit("/", 1)[-1].replace("-", " ")[:60],
         termination=h.get("Termination", ""), start_eval=ev0,
-        plies=plies, depth=depth)
+        plies=plies, depth=depth, user=user, alts_for=me)
 
 
 def dump(obj):
@@ -286,15 +286,51 @@ def check_game(g, user):
     return None
 
 
-def prune(gdir, keep):
-    """Automatic retention: delete reviews that dropped out of the latest games. Imported games are never pruned."""
+def side_in(white, black, user):
+    """'white' or 'black' for the user, or None if they did not play the game."""
+    u = user.lower()
+    if (white or "").lower() == u:
+        return "white"
+    if (black or "").lower() == u:
+        return "black"
+    return None
+
+
+def reusable(old, depth):
+    """A saved review can be reused if it is the current format and was analysed at least as deeply as requested.
+    Who it is for does not matter here: the engine lines are the same for both players (see upgrade_alts)."""
+    return bool(old) and old.get("v") == VERSION and (old.get("depth") or 0) >= depth
+
+
+def upgrade_alts(engine, game):
+    """The reviewed player changed, so the top-three 'good enough' moves (retry and practice) are missing for the
+    other side's mistakes. Compute them for the new player's inaccuracies and worse; grades and lines are kept."""
+    deep = chess.engine.Limit(depth=DEEP)
+    plies, n = game["plies"], 0
+    for k, p in enumerate(plies):
+        if p["side"] != game["me"] or p["loss"] < 2:
+            continue
+        board = chess.Board(chess.STARTING_FEN if k == 0 else plies[k - 1]["fen"])
+        infos = as_list(engine.analyse(board, deep, multipv=3))
+        best_cp = sc(infos[0]["score"], board.turn)
+        p["alts"] = [i["pv"][0].uci() for i in infos if i.get("pv") and win_pct(best_cp) - win_pct(sc(i["score"], board.turn)) < 5]
+        n += 1
+    game["alts_for"] = game["me"]
+    return n
+
+
+def prune(gdir, keep, user):
+    """Automatic retention: delete the user's reviews that dropped out of the latest games. Imported games are never
+    pruned, and neither are reviews of games the user did not play (another player's, left by an earlier setup)."""
     removed = []
     for f in sorted(glob.glob(os.path.join(gdir, "*.json"))):
         gid = os.path.basename(f)[:-5]
         if gid in keep:
             continue
         try:
-            if json.load(open(f, encoding="utf-8")).get("source") == "import":
+            with open(f, encoding="utf-8") as fh:
+                old = json.load(fh)
+            if old.get("source") == "import" or not side_in(old.get("white"), old.get("black"), user):
                 continue
         except Exception:
             pass
@@ -309,14 +345,25 @@ def open_engine(threads):
     return engine, engine.id.get("name", "Stockfish")
 
 
-def stored_games(gdir):
-    """Every review on disk, newest first."""
+def stored_games(gdir, user):
+    """The user's reviews on disk, newest first, each seen from the user's side. Games the user did not play stay on
+    disk but are left out. A review made for the other player gets `me` switched (its top-three alternatives are
+    brought up to date by upgrade_alts on the next engine run)."""
     out = []
     for f in glob.glob(os.path.join(gdir, "*.json")):
         try:
-            out.append(json.load(open(f, encoding="utf-8")))
+            with open(f, encoding="utf-8") as fh:
+                game = json.load(fh)
         except Exception:
             print("skip unreadable file", os.path.basename(f), file=sys.stderr)
+            continue
+        me = side_in(game.get("white"), game.get("black"), user)
+        if not me:
+            continue
+        if game.get("me") != me:
+            game.setdefault("alts_for", game.get("me"))
+            game["me"] = me
+        out.append(game)
     return sorted(out, key=lambda g: g.get("date") or "", reverse=True)
 
 
@@ -374,12 +421,15 @@ def main(argv=None):
                 continue
             path = os.path.join(gdir, gid + ".json")
             try:
-                old = json.load(open(path, encoding="utf-8"))
+                with open(path, encoding="utf-8") as fh:
+                    old = json.load(fh)
             except Exception:
                 old = None
-            if old and old.get("v") == VERSION:
+            me = side_in(g.headers.get("White"), g.headers.get("Black"), a.user)
+            out_of_time = bool(a.time_budget) and time.time() - start > a.time_budget * 60
+            if reusable(old, a.depth):
                 game = old
-            elif a.time_budget and time.time() - start > a.time_budget * 60:
+            elif out_of_time:
                 skipped += 1
                 if not old:
                     continue
@@ -392,6 +442,15 @@ def main(argv=None):
                 game["engine"] = eng
                 reviewed += 1
                 print(f"reviewed {gid} in {time.time() - t0:.0f}s ({len(games) + 1}/{len(fetched)})", file=sys.stderr, flush=True)
+            if game.get("me") != me:  # saved for the other player: same engine lines, other side
+                game.setdefault("alts_for", game.get("me"))
+                game["me"] = me
+            if game.get("alts_for", me) != me and not out_of_time:
+                if engine is None:
+                    engine, eng = open_engine(a.threads)
+                n = upgrade_alts(engine, game)
+                print(f"switched {gid} to {a.user}: {n} positions re-checked", file=sys.stderr, flush=True)
+            game["user"] = a.user
             game["id"] = gid
             if a.pgn:  # imported games stay until you remove them; automatic retention only prunes Chess.com games
                 if not old or old.get("source") == "import":
@@ -410,7 +469,7 @@ def main(argv=None):
         print(f"shard {a.shard}: {len(games)} games ({reviewed} reviewed now)")
         return 0
     if a.reannotate:
-        for g in stored_games(gdir):
+        for g in stored_games(gdir, a.user):
             game = coach.annotate_game(g)
             if write_if_changed(os.path.join(gdir, game["id"] + ".json"), dump(game)):
                 changed = True
@@ -420,9 +479,9 @@ def main(argv=None):
         print(f"nothing to update: {len(fetched)} games read, {bad} skipped, 0 reviewed; existing reviews are untouched", file=sys.stderr)
         return 1 if local else 0
     if local:
-        games = stored_games(gdir)
+        games = stored_games(gdir, a.user)
     elif fetched:
-        removed = prune(gdir, seen)
+        removed = prune(gdir, seen, a.user)
         if removed:
             print(f"removed {len(removed)} reviews older than the latest {a.max_games} games", file=sys.stderr)
             changed = True

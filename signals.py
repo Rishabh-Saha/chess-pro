@@ -275,6 +275,14 @@ def months(data, y, p0s, old):
     return dict(sorted(merged.items())[-24:])
 
 
+def history_for(old, user):
+    """Monthly history carried over from the last signals.json. It belongs to one player: another player's numbers
+    must never carry over. (A file from before the player was recorded is taken to be the current player's.)"""
+    if old.get("user") and old["user"].lower() != (user or "").lower():
+        return None
+    return old.get("months")
+
+
 def drills(rows, limit=120):
     """'Spot the danger': positions before your move. Most have a loose piece of yours just after their move;
     some have none, so 'nothing' is sometimes the right answer."""
@@ -314,6 +322,8 @@ def main():
         old = json.load(open(path))
     except Exception:
         old = {}
+    user = idx.get("user") or ""
+    history = history_for(old, user)
     sess = sessions(idx["games"], games)
     rows = [r for g in games.values() for r in move_rows(g, sess)]
     data, y, sig, p0s, totals = model(rows)
@@ -329,8 +339,8 @@ def main():
             t = [k for k in SIGNALS if r["f"][k] and k in active]
             if t:
                 tags[pz["id"]] = t
-    out = dict(v=VERSION, totals=totals, labels={k: list(v) for k, v in SIGNALS.items()}, controls=list(CONTROLS.values()),
-               signals=sig, months=months(data, y, p0s, old.get("months")), tags=tags, drills=drills(rows),
+    out = dict(v=VERSION, user=user, totals=totals, labels={k: list(v) for k, v in SIGNALS.items()}, controls=list(CONTROLS.values()),
+               signals=sig, months=months(data, y, p0s, history), tags=tags, drills=drills(rows),
                clear=CLEAR, undecided=UNDECIDED)
     text = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
     if not os.path.exists(path) or open(path, encoding="utf-8").read() != text:

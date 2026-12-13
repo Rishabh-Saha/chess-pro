@@ -46,8 +46,9 @@ class Patched(unittest.TestCase):
         def fake_review(engine, g, user, depth, tcl=None):
             game = copy.deepcopy(base)
             h = g.headers
-            game.update(v=review.VERSION, depth=depth, white=h.get("White"), black=h.get("Black"),
-                        me="white" if h.get("White", "").lower() == user.lower() else "black")
+            me = "white" if h.get("White", "").lower() == user.lower() else "black"
+            game.update(v=review.VERSION, depth=depth, white=h.get("White"), black=h.get("Black"), result=h.get("Result"),
+                        me=me, alts_for=me, user=user)
             self.reviewed.append(review.game_id(g))
             return game
 
@@ -55,23 +56,32 @@ class Patched(unittest.TestCase):
             id = {"name": "Fake"}
             def quit(self): pass
 
-        self._old = (review.review, review.open_engine, review.fetch_games)
+        self.upgraded = []
+
+        def fake_upgrade(engine, game):
+            self.upgraded.append(game["me"])
+            game["alts_for"] = game["me"]
+            return 0
+
+        self._old = (review.review, review.open_engine, review.fetch_games, review.upgrade_alts)
         review.review = fake_review
+        review.upgrade_alts = fake_upgrade
         review.open_engine = lambda threads: (Eng(), "Fake")
         review.fetch_games = lambda user, n: self.fetched
         self.addCleanup(lambda: setattr(review, "review", self._old[0]))
         self.addCleanup(lambda: setattr(review, "open_engine", self._old[1]))
         self.addCleanup(lambda: setattr(review, "fetch_games", self._old[2]))
+        self.addCleanup(lambda: setattr(review, "upgrade_alts", self._old[3]))
         self.addCleanup(self.tmp.cleanup)
         os.makedirs(os.path.join(self.out, "g"))
 
-    def run_main(self, *args):
-        stderr, sys.stderr = sys.stderr, io.StringIO()
+    def run_main(self, *args, user=ME, depth="8"):
+        stdout, stderr, sys.stdout, sys.stderr = sys.stdout, sys.stderr, io.StringIO(), io.StringIO()
         try:
-            code = review.main(["--user", ME, "--out", self.out, "--depth", "8", *args])
+            code = review.main(["--user", user, "--out", self.out, "--depth", depth, *args])
             return code, sys.stderr.getvalue()
         finally:
-            sys.stderr = stderr
+            sys.stdout, sys.stderr = stdout, stderr
 
     def index(self):
         with open(os.path.join(self.out, "index.json"), encoding="utf-8") as f:
@@ -207,6 +217,119 @@ class Retention(Patched):
         self.fetch(1, start=7)
         self.run_main("--time-budget", "0.0001")
         self.assertIn("7", self.files())
+
+
+class Caching(Patched):
+    OPP = "SomeOpponent"
+
+    def saved(self, gid):
+        with open(os.path.join(self.out, "g", gid + ".json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_unchanged_setup_reuses_every_review(self):
+        path = self.pgn_file(pgn())
+        self.run_main("--pgn", path)
+        self.run_main("--pgn", path)
+        self.assertEqual(len(self.reviewed), 1)
+        self.assertEqual(self.upgraded, [])
+
+    def test_a_deeper_request_reanalyses_and_a_shallower_one_does_not(self):
+        path = self.pgn_file(pgn())
+        self.run_main("--pgn", path, depth="8")
+        self.run_main("--pgn", path, depth="6")
+        self.assertEqual(len(self.reviewed), 1, "a deeper saved review is good enough")
+        self.run_main("--pgn", path, depth="12")
+        self.assertEqual(len(self.reviewed), 2, "a shallower saved review must be redone")
+        self.assertEqual(self.saved(self.files()[0])["depth"], 12)
+        self.run_main("--pgn", path, depth="12")
+        self.assertEqual(len(self.reviewed), 2)
+
+    def test_old_version_is_reanalysed(self):
+        path = self.pgn_file(pgn())
+        self.run_main("--pgn", path)
+        gid = self.files()[0]
+        game = self.saved(gid)
+        game["v"] = review.VERSION - 1
+        with open(os.path.join(self.out, "g", gid + ".json"), "w", encoding="utf-8") as f:
+            f.write(review.dump(game))
+        self.run_main("--pgn", path)
+        self.assertEqual(len(self.reviewed), 2)
+
+    def test_switching_player_gives_the_other_side_without_a_new_review(self):
+        path = self.pgn_file(pgn())
+        self.run_main("--pgn", path)
+        gid = self.files()[0]
+        self.assertEqual(self.saved(gid)["me"], "white")
+        code, err = self.run_main("--pgn", path, user=self.OPP)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self.reviewed), 1, "engine lines are reused")
+        game = self.saved(gid)
+        self.assertEqual((game["me"], game["user"], game["alts_for"]), ("black", self.OPP, "black"))
+        self.assertEqual(self.upgraded, ["black"], "top-three alternatives are computed for the new player's side")
+        idx = self.index()
+        self.assertEqual(idx["user"], self.OPP)
+        self.assertEqual([g["me"] for g in idx["games"]], ["black"])
+        # and back again
+        self.run_main("--pgn", path)
+        self.assertEqual(self.saved(gid)["me"], "white")
+        self.assertEqual(len(self.reviewed), 1)
+
+    def test_the_winner_never_sees_the_losers_review(self):
+        path = self.pgn_file(pgn())  # BongVoyage won 1-0
+        self.run_main("--pgn", path)
+        self.run_main("--pgn", path, user=self.OPP)
+        g = self.index()["games"][0]
+        self.assertEqual((g["me"], g["result"]), ("black", "1-0"))  # the opponent lost: the page shows it from their side
+
+    def test_index_only_lists_the_players_own_games(self):
+        stranger = pgn(black="Alice").replace(ME, "Bob")
+        self.run_main("--pgn", self.pgn_file(pgn(), stranger), user=ME)
+        self.assertEqual(len(self.index()["games"]), 1)
+        self.assertEqual(len(self.files()), 1)  # the stranger's game was skipped on import
+
+    def test_other_players_reviews_are_not_listed_or_pruned(self):
+        self.seed(["x1"], white="Bob", black="Alice", me="white")
+        self.seed(["x2"], white=ME, black="Alice", me="white")
+        self.fetched = [(pgn(link="https://www.chess.com/game/live/1"), "rapid", None)]
+        self.run_main("--max-games", "1")
+        self.assertEqual(self.files(), ["1", "x1"], "own old game pruned, other player's kept")
+        self.assertEqual([g["id"] for g in self.index()["games"]], ["1"])
+
+    def test_signal_history_does_not_carry_over_between_players(self):
+        import signals
+        old = {"user": ME, "months": {"2026-11": {"n": 5, "k": 1, "sig": {}}}}
+        self.assertEqual(signals.history_for(old, ME.lower()), old["months"])
+        self.assertIsNone(signals.history_for(old, "SomeoneElse"))
+        self.assertEqual(signals.history_for({"months": {"a": 1}}, ME), {"a": 1})  # a file from before users were recorded
+
+
+class UpgradeAlts(unittest.TestCase):
+    def test_alternatives_are_recomputed_for_the_new_side_only(self):
+        import chess.engine
+
+        class Eng:
+            calls = []
+            def analyse(self, board, limit, multipv=1):
+                self.calls.append((board.fen(), multipv))
+                moves = list(board.legal_moves)[:3]
+                cps = [100, 90, -300]  # the third move is far worse than the best
+                return [dict(pv=[m], score=chess.engine.PovScore(chess.engine.Cp(c), board.turn)) for m, c in zip(moves, cps)]
+
+        start = chess.Board()
+        e4 = chess.Move.from_uci("e2e4")
+        after = start.copy(); after.push(e4)
+        game = dict(me="black", alts_for="white", plies=[
+            dict(side="white", loss=9.0, fen=after.fen(), uci="e2e4"),
+            dict(side="black", loss=0.0, fen=after.fen(), uci="e7e5"),
+            dict(side="black", loss=12.0, fen=after.fen(), uci="a7a6"),
+        ])
+        eng = Eng()
+        n = review.upgrade_alts(eng, game)
+        self.assertEqual(n, 1, "only the new player's inaccuracies and worse")
+        self.assertEqual(eng.calls, [(after.fen(), 3)])
+        self.assertNotIn("alts", game["plies"][0])
+        self.assertEqual(len(game["plies"][2]["alts"]), 2, "the two moves within 5 win-chance points of the best")
+        self.assertEqual(game["alts_for"], "black")
 
 
 if __name__ == "__main__":
