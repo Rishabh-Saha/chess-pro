@@ -864,19 +864,35 @@ HOW = [("checkmate", "by checkmate"), ("on time", "on time"), ("resignation", "b
 
 
 def behind(cp):
-    return "facing a forced mate" if cp <= -1000 else f"behind ({fmt_ev(cp)})"
+    return "behind (−10 or worse)" if cp <= -1000 else f"behind ({fmt_ev(cp)})"
 
 
 def ahead(cp):
-    return "a forced mate on the board" if cp >= 1000 else fmt_ev(cp)
+    # evals are capped at ±10, so a capped value is a decisive edge but not always a forced mate
+    return "+10 or more" if cp >= 1000 else fmt_ev(cp)
 
 
 def evs(cp):
     if cp >= 1000:
-        return "a forced mate for you"
+        return "+10 or more for you"
     if cp <= -1000:
-        return "a forced mate against you"
+        return "+10 or more for them"
     return fmt_ev(cp)
+
+
+WORDS = {2: "two", 3: "three", 4: "four"}
+
+
+def net_listing(won, lost):
+    """'a knight and two pawns' / 'a rook for a bishop', after cancelling pieces traded for each other."""
+    from collections import Counter
+    w, l = Counter(won), Counter(lost)
+    w, l = w - l, l - w
+
+    def say(c):
+        order = sorted(c, key=lambda t: -VAL.get(t, 0))
+        return " and ".join(f"a {NAME[t]}" if c[t] == 1 else f"{WORDS.get(c[t], c[t])} {NAME[t]}s" for t in order)
+    return say(w) + (" for " + say(l) if l else "")
 
 
 def mlabel(plies, i):
@@ -886,6 +902,41 @@ def mlabel(plies, i):
     mark = {"blunder": "??", "mistake": "?", "great": "!"}.get(p["cls"], "")
     return f"{n}{'.' if p['side'] == 'white' else '…'} {p['san']}{mark}"
 
+
+
+def swing(plies, t, me, start_eval):
+    """A specific, checkable description of a decisive move with no named tactic: how the eval moved,
+    any material the engine line wins afterwards, and (for your moves) the move that was needed."""
+    p = plies[t]
+    sg = 1 if me == "white" else -1
+    theirs = p["side"] != me
+    # both evals from the view of the side that gained
+    before = (start_eval if t == 0 else plies[t - 1]["eval"]) * sg * (1 if theirs else -1)
+    after = p["eval"] * sg * (1 if theirs else -1)
+    m = mlabel(plies, t)
+    who, whose = ("you", "your") if theirs else ("your opponent", "your opponent's")
+    loser = "their" if theirs else "your"
+    if before <= -100 and after <= 50:
+        what = f"{m} cut {loser} edge from {fmt_ev(-before)} to {fmt_ev(-after) if after < -15 else 'equal'}"
+    elif before <= -100:
+        what = f"{m} threw away {loser} {fmt_ev(-before)} edge and left {who} {ahead(after)}"
+    elif before < 100:
+        what = f"{m} swung {'an equal' if abs(before) < 50 else 'a close'} game to {ahead(after)} for {who}"
+    else:
+        what = f"{m} took {whose} edge from {fmt_ev(before)} to {ahead(after)}"
+    why = p.get("why") or {}
+    gain = ""
+    if why.get("pl"):
+        board = chess.Board(START if t == 0 else plies[t - 1]["fen"])
+        line = parse(board, why["pl"])
+        won, lost, net, _ = tally(board, line, chess.WHITE if me == "white" else chess.BLACK, n=14)
+        if not theirs:
+            won, lost, net = lost, won, -net
+        if net >= 2 and not any(x.promotion for x in line):
+            gain = f"; in the engine line {who} {'win' if theirs else 'wins'} {net_listing(won, lost)}"
+    if not theirs and p.get("best") and p["best"] != p["san"]:
+        what += f" ({p['best']} was the move)"
+    return what + gain
 
 def verdict(g):
     plies, me = g["plies"], g["me"]
@@ -919,7 +970,7 @@ def verdict(g):
             if w[low] <= 30 and low > 0:
                 s.append(f"Nice comeback: you were {behind(ev[low])} after move {(low + 1) // 2} and turned it around.")
             tag = (plies[t].get("coach") or {}).get("tag")
-            what = THEIR.get(tag, "{m} was a " + plies[t]["cls"]).format(m=mlabel(plies, t))
+            what = THEIR[tag].format(m=mlabel(plies, t)) if tag in THEIR else swing(plies, t, me, g.get("start_eval", 15))
             reply = t + 1 < n and plies[t + 1]["cls"] in ("great", "best", "excellent", "good")
             if reply:
                 s.append(f"The game turned in the {ph(t)}: {what}, and you made them pay with {mlabel(plies, t + 1)}.")
@@ -946,7 +997,7 @@ def verdict(g):
         if t is not None and drop >= 20:
             tag = (plies[t].get("coach") or {}).get("tag")
             m = mlabel(plies, t)
-            what = YOURS.get(tag, "{m} was a costly " + plies[t]["cls"]).format(m=m)
+            what = YOURS[tag].format(m=m) if tag in YOURS else swing(plies, t, me, g.get("start_eval", 15))
             s.append(f"The game turned in the {ph(t)} when {what}.")
             out["focus"] = t + 1
             before = [i for i in mine if i < t]
