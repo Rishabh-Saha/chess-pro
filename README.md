@@ -9,6 +9,7 @@ A Lichess / Chess.com-style Game Review for one player's rapid and blitz games, 
 
 ## The page
 
+- **Summary at the top of each game:** the result and how it ended, both players with rating, your rating change and accuracy, a short comment on how the game went, and counts of your best, excellent, mistake, blunder and miss moves. Click a count to step through those moves, or "Show the turning point" to jump to the move that decided the game.
 - **Game review:** board with eval bar and graph, the better move as an arrow, clocks, a grade for every move (great, best, excellent, good, inaccuracy, mistake, blunder, plus book and miss), a note on every move, the time spent on each move, where the game left opening theory, and "Find the better move yourself".
 - **Your patterns:** your mistakes grouped by cause, each with a habit to build and examples; mistakes and accuracy by game phase; what differed in mistakes with no tactic; mistake rate by time spent and by clock left.
 - **Openings:** your first moves as White and replies as Black with results, results by opening, and the positions where you leave theory, with the book moves you could have played.
@@ -55,6 +56,8 @@ Use `--pgn file.pgn` to review a local PGN file instead of fetching from Chess.c
 
 - Mistakes get a note only when the position proves it: hanging pieces, ignored threats, pieces left undefended, forks, pins, back-rank and other mates, missed captures, forks, wins and mates, miscounted exchanges, and thrown-away advantages.
 - Mistakes with no tactic get a comparison of the played line and the better line: castling, development, king safety, pawn structure, piece activity. These are differences, not proven causes, and the page says so.
+- The summary comment is built from the win-chance curve: the move that swung the game most (theirs if you won, yours if you lost), named with the note for that move, plus a comeback, a clean game, a finish by checkmate or a lost-on-time-while-ahead when those happened.
+- Your rating change is this game's Chess.com rating minus the one after your previous game in the same time control (Chess.com reports ratings after the game).
 - Every other move gets short facts: develops, castles, captures, recaptures, attacks, defends, blocks, passed-pawn pushes, rooks on open files.
 
 `data/book.json` (opening positions from the Lichess chess-openings dataset, CC0) powers the "Book move" label and the Openings page; rebuild it with `python build_book.py`.

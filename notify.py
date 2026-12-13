@@ -48,7 +48,12 @@ def line(g):
     body = f"Accuracy {acc}%, {bad} mistake{'s' if bad != 1 else ''}/blunder{'s' if bad != 1 else ''}"
     if c.get("great"):
         body += f", {c['great']} great move{'s' if c['great'] != 1 else ''}"
-    return f"{res} vs {opp}", body
+    comment = (g.get("verdict") or {}).get("comment")
+    if comment:
+        body = comment + "\n" + body
+    rd = g.get("rating_diff")
+    title = f"{res} vs {opp}" + (f" ({rd:+d})" if isinstance(rd, int) else "")  # ASCII only: ntfy titles are headers
+    return title, body
 
 
 for g in fresh[:3]:

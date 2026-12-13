@@ -26,15 +26,28 @@ def get_json(url):
 
 
 def fetch_games(user, max_games):
-    """Newest first: (pgn, time_class) for standard rapid and blitz games."""
-    out = []
+    """Newest first: (pgn, time_class, rating change) for standard rapid and blitz games.
+
+    Chess.com reports each player's rating after the game, so the change is this game's rating
+    minus the rating after your previous game in the same time class. Older archives are read
+    only as far as needed to find that previous game for the oldest kept games (at most 2 more)."""
+    rows, extra = [], 0
     for url in reversed(get_json(f"https://api.chess.com/pub/player/{user.lower()}/games/archives")["archives"]):
         for g in reversed(get_json(url)["games"]):
             if g.get("rules") != "chess" or not g.get("pgn") or g.get("time_class") not in CLASSES:
                 continue
-            out.append((g["pgn"], g["time_class"]))
-            if len(out) >= max_games:
-                return out
+            side = next((c for c in ("white", "black") if (g.get(c) or {}).get("username", "").lower() == user.lower()), None)
+            rows.append((g["pgn"], g["time_class"], (g.get(side) or {}).get("rating") if side else None, g.get("rated", True)))
+        if len(rows) > max_games:
+            if {r[1] for r in rows[:max_games]} <= {r[1] for r in rows[max_games:]}:
+                break
+            extra += 1
+            if extra > 2:
+                break
+    out = []
+    for i, (pgn, tcl, rating, rated) in enumerate(rows[:max_games]):
+        prev = next((r[2] for r in rows[i + 1:] if r[1] == tcl), None)
+        out.append((pgn, tcl, rating - prev if rated and rating is not None and prev is not None else None))
     return out
 
 
@@ -260,9 +273,9 @@ def main():
         text = open(a.pgn).read()
         stream, fetched = io.StringIO(text), []
         while (g := chess.pgn.read_game(stream)) is not None:
-            fetched.append((g, None))
+            fetched.append((g, None, None))
     else:
-        fetched = [(chess.pgn.read_game(io.StringIO(p)), tcl) for p, tcl in fetch_games(a.user, a.max_games)]
+        fetched = [(chess.pgn.read_game(io.StringIO(p)), tcl, rd) for p, tcl, rd in fetch_games(a.user, a.max_games)]
     engine, eng = None, None
     index_path = os.path.join(a.out, "index.json")
     try:
@@ -271,7 +284,7 @@ def main():
         prev_index = {}
     games, changed, reviewed, skipped = [], False, 0, 0
     try:
-        for n, (g, tcl) in enumerate(fetched[:a.max_games]):
+        for n, (g, tcl, rd) in enumerate(fetched[:a.max_games]):
             if g is None or (shard and n % shard[1] != shard[0]):
                 continue
             gid = g.headers.get("Link", "").rsplit("/", 1)[-1]
@@ -302,6 +315,7 @@ def main():
                 game["engine"] = eng
                 reviewed += 1
                 print(f"reviewed {gid} in {time.time() - t0:.0f}s ({len(games) + 1}/{min(len(fetched), a.max_games)})", file=sys.stderr, flush=True)
+            game["rating_diff"] = rd
             game = coach.annotate_game(game)
             if write_if_changed(path, dump(game)):
                 changed = True

@@ -759,6 +759,7 @@ def annotate_game(g):
             if a:
                 g["acc_phase"][ph] = a
     g["opening_info"] = opening_info(g)
+    g["verdict"] = verdict(g)
     return g
 
 
@@ -811,7 +812,7 @@ def summarize(g):
         mine_i, theirs_i = (38, 39) if me == "white" else (39, 38)
         clk20 = [round(plies[mine_i]["clk"] / tc[0], 3), round(plies[theirs_i]["clk"] / tc[0], 3)]
     keys = ("v", "id", "url", "white", "black", "white_elo", "black_elo", "result", "me", "date", "time_control", "time_class",
-            "opening", "termination", "accuracy", "acc_phase", "counts", "opening_info")
+            "opening", "termination", "accuracy", "acc_phase", "counts", "opening_info", "verdict", "rating_diff")
     s = {k: g.get(k) for k in keys}
     s.update(n=len(plies), mist=mist, ph=ph, start=[p["san"] for p in plies[:4]], tm={"spent": spent_b, "clock": clock_b, "clk20": clk20} if tc else None)
     if len(plies) >= 20:
@@ -835,4 +836,139 @@ def puzzles(g):
                         best=p["best_uci"], san=p["best"], alts=p.get("alts") or [p["best_uci"]], line=p["why"]["bl"][:6],
                         played=p["san"], cls=p["cls"], tag=co.get("tag", "other"), note=(co.get("notes") or [""])[0],
                         date=g.get("date"), opp=g["black"] if g["me"] == "white" else g["white"]))
+    return out
+
+
+# ---------------------------------------------------------------- the game summary at the top of the page
+
+THEIR = {  # the opponent's error, told to you; {m} is their move
+    "hanging_piece": "{m} left a piece hanging", "ignored_threat": "{m} overlooked your threat",
+    "left_undefended": "{m} left a piece undefended", "allowed_fork": "{m} walked into a fork",
+    "allowed_pin": "{m} walked into a pin", "allowed_mate": "{m} allowed a mating attack",
+    "back_rank": "{m} left their back rank open", "lost_material": "{m} lost material in an exchange",
+    "development": "{m} left them behind in development", "missed_mate": "{m} missed a forced mate",
+    "missed_capture": "{m} missed free material", "missed_win": "{m} missed a chance to win material",
+    "missed_fork": "{m} missed a fork", "missed_threat": "{m} missed a strong attacking move",
+    "gave_back_advantage": "{m} let their advantage slip"}
+YOURS = {  # your error; {m} is your move
+    "hanging_piece": "you left a piece hanging with {m}", "ignored_threat": "{m} missed your opponent's threat",
+    "left_undefended": "{m} left a piece undefended", "allowed_fork": "{m} allowed a fork",
+    "allowed_pin": "{m} allowed a pin", "allowed_mate": "{m} allowed a forced mate", "back_rank": "{m} allowed a back-rank mate",
+    "missed_mate": "{m} missed a forced mate", "missed_capture": "{m} missed free material",
+    "missed_win": "{m} missed a chance to win material", "missed_fork": "{m} missed a fork",
+    "missed_threat": "{m} missed a strong attacking move", "lost_material": "{m} lost material in the exchanges",
+    "gave_back_advantage": "{m} let your advantage slip", "development": "{m} fell behind in development"}
+HOW = [("checkmate", "by checkmate"), ("on time", "on time"), ("resignation", "by resignation"), ("abandon", "by abandonment"),
+       ("stalemate", "by stalemate"), ("repetition", "by repetition"), ("agreement", "by agreement"),
+       ("insufficient", "by insufficient material"), ("50", "by the 50-move rule"), ("timeout vs", "on time vs insufficient material")]
+
+
+def behind(cp):
+    return "facing a forced mate" if cp <= -1000 else f"behind ({fmt_ev(cp)})"
+
+
+def ahead(cp):
+    return "a forced mate on the board" if cp >= 1000 else fmt_ev(cp)
+
+
+def evs(cp):
+    if cp >= 1000:
+        return "a forced mate for you"
+    if cp <= -1000:
+        return "a forced mate against you"
+    return fmt_ev(cp)
+
+
+def mlabel(plies, i):
+    """Move label for ply index i (0-based), with ?? / ? / ! like an annotated game."""
+    p = plies[i]
+    n = i // 2 + 1
+    mark = {"blunder": "??", "mistake": "?", "great": "!"}.get(p["cls"], "")
+    return f"{n}{'.' if p['side'] == 'white' else '…'} {p['san']}{mark}"
+
+
+def verdict(g):
+    plies, me = g["plies"], g["me"]
+    sg = 1 if me == "white" else -1
+    res = "D" if g["result"] == "1/2-1/2" else ("W" if (g["result"] == "1-0") == (me == "white") else "L")
+    term = (g.get("termination") or "").lower()
+    how = next((h for k, h in HOW if k in term), "")
+    head = {"W": "You won", "L": "You lost", "D": "Draw"}[res]
+    out = {"res": res, "head": head, "how": how, "comment": "", "focus": None}
+    n = len(plies)
+    if n < 6:
+        out["comment"] = "A very short game, so there is not much to review."
+        return out
+    w = [win_pct(g.get("start_eval", 15) * sg)] + [win_pct(p["eval"] * sg) for p in plies]
+    ev = [g.get("start_eval", 15) * sg] + [p["eval"] * sg for p in plies]
+    mine = [i for i, p in enumerate(plies) if p["side"] == me]
+    bad = [i for i in mine if plies[i]["cls"] in ("mistake", "blunder")]
+    greats = [i for i in mine if plies[i]["cls"] == "great"]
+    good = sum(1 for i in mine if plies[i]["cls"] in ("great", "best", "excellent"))
+
+    def ph(i):
+        return plies[i].get("ph") or (plies[i].get("coach") or {}).get("phase") or phase(chess.Board(START if i == 0 else plies[i - 1]["fen"]))
+
+    s = []
+    if res == "W":
+        # the opponent move whose swing, after your reply, helped you most
+        cand = [(w[min(i + 2, n)] - w[i], i) for i, p in enumerate(plies) if p["side"] != me]
+        gain, t = max(cand) if cand else (0, None)
+        if t is not None and gain >= 20:
+            low = min(range(t + 1), key=lambda k: w[k])
+            if w[low] <= 30 and low > 0:
+                s.append(f"Nice comeback: you were {behind(ev[low])} after move {(low + 1) // 2} and turned it around.")
+            tag = (plies[t].get("coach") or {}).get("tag")
+            what = THEIR.get(tag, "{m} was a " + plies[t]["cls"]).format(m=mlabel(plies, t))
+            reply = t + 1 < n and plies[t + 1]["cls"] in ("great", "best", "excellent", "good")
+            if reply:
+                s.append(f"The game turned in the {ph(t)}: {what}, and you made them pay with {mlabel(plies, t + 1)}.")
+                out["focus"] = t + 2
+            else:
+                s.append(f"The game turned in the {ph(t)}: {what}.")
+                out["focus"] = t + 1
+        elif not bad:
+            s.append(f"A clean game: no mistakes or blunders, and {good} of your {len(mine)} moves were best or excellent.")
+        if "checkmate" in how and plies[-1]["side"] == me:
+            s.append(f"You finished it with checkmate on move {(n + 1) // 2}.")
+        elif how == "on time" and ev[-1] < -150:
+            s.append(f"Your opponent's clock ran out while they were ahead ({evs(ev[-1])}).")
+        if greats and len(s) < 2:
+            s.append(f"You{' also' if s else ''} found {len(greats)} great move{'s' if len(greats) > 1 else ''}, like {mlabel(plies, greats[0])}.")
+        if not s:
+            s.append(f"A steady win: your chances never dropped below {round(min(w))}%." if min(w) >= 40 else "A back-and-forth game that you came out of on top.")
+    elif res == "L":
+        cand = [(w[i] - w[min(i + 2, n)], i) for i in mine]
+        drop, t = max(cand) if cand else (0, None)
+        top = max(range(t + 1), key=lambda k: w[k]) if t is not None else 0
+        if t is not None and w[top] >= 75 and top > 0:
+            s.append(f"You had this one: {ahead(ev[top])} after move {(top + 1) // 2}.")
+        if t is not None and drop >= 20:
+            tag = (plies[t].get("coach") or {}).get("tag")
+            m = mlabel(plies, t)
+            what = YOURS.get(tag, "{m} was a costly " + plies[t]["cls"]).format(m=m)
+            s.append(f"The game turned in the {ph(t)} when {what}.")
+            out["focus"] = t + 1
+            before = [i for i in mine if i < t]
+            if len(before) >= 5 and len(s) < 2:
+                ok = sum(1 for i in before if plies[i]["cls"] in ("great", "best", "excellent"))
+                if ok / len(before) >= 0.6:
+                    s.append(f"Up to then, {ok} of your {len(before)} moves were best or excellent.")
+        if how == "on time" and ev[-1] > 150:
+            s.insert(0, f"Your clock ran out while you were ahead ({evs(ev[-1])}).")
+        if not s:
+            s.append(f"Your opponent kept control: your chances never got above {round(max(w))}%." if max(w) < 60 else
+                     f"No single move lost it: your chances slipped away a little at a time after move {(top + 1) // 2}.")
+    else:
+        top = max(range(n + 1), key=lambda k: w[k])
+        low = min(range(n + 1), key=lambda k: w[k])
+        if w[low] <= 25 and low > 0:
+            s.append(f"A good save: you were {behind(ev[low])} after move {(low + 1) // 2}.")
+            out["focus"] = low
+        elif w[top] >= 75 and top > 0:
+            s.append(f"You had winning chances: {ahead(ev[top])} after move {(top + 1) // 2}.")
+            out["focus"] = top
+        else:
+            s.append("A balanced game from start to finish.")
+    out["comment"] = " ".join(s[:2])
     return out
