@@ -18,6 +18,7 @@ A Lichess / Chess.com-style Game Review for one player's rapid and blitz games, 
 - **Practice:** positions from your own mistakes where one move clearly stood out. Spaced repetition (1, 3, 7, 21, 60 days), saved in the browser. A focus menu narrows them to positions where your danger signals were present.
 - **Spot the danger** (in Practice): positions from your games just after your opponent moved; click every piece of yours that is loose (undefended and attacked, or attacked by a cheaper piece), or say nothing is.
 - The All / Rapid / Blitz switch filters every page.
+- **Board:** classic open-licensed piece sets (cburnett and Merida, see `docs/pieces/README.md`), four colour themes, sliding moves, drag and drop or click-click with legal-move dots (legal moves from the bundled chess.js), check highlight, right-drag arrows and right-click circles, and short synthesised move sounds. The Board button opens the settings, saved in the browser.
 
 ## Set up
 

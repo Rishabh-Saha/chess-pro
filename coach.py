@@ -833,6 +833,7 @@ def puzzles(g):
             continue
         co = p.get("coach") or {}
         out.append(dict(id=f"{g['id']}-{i + 1}", g=g["id"], ply=i + 1, fen=plies[i - 1]["fen"] if i else START,
+                        last=plies[i - 1].get("uci") if i else None,
                         best=p["best_uci"], san=p["best"], alts=p.get("alts") or [p["best_uci"]], line=p["why"]["bl"][:6],
                         played=p["san"], cls=p["cls"], tag=co.get("tag", "other"), note=(co.get("notes") or [""])[0],
                         date=g.get("date"), opp=g["black"] if g["me"] == "white" else g["white"]))
