@@ -45,6 +45,9 @@ async function test(name, fn, opt = {}) {
   page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   page.setDefaultTimeout(8000);
   try {
+    // Tests never wait for Google Fonts (CI has the real network, and a web font swapping in mid-test moves the layout).
+    // REAL_FONTS=1 uses them. A test that cares about the fonts registers its own route afterwards, which takes precedence.
+    if (!process.env.REAL_FONTS) await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
     if (opt.route) await page.route('**/index.json', opt.route);
     await fn(page);
     const seen = opt.expectErrors ? errors.filter(e => !/Failed to load resource/.test(e)) : errors;
@@ -465,10 +468,17 @@ await test('timeline: click, drag and keys move through the game; markers jump t
   ok(dragged.startsWith('Move ') && +dragged.split(' ')[1] > 0, 'and lands inside the game: ' + dragged);
   await page.locator('#tl-wrap').focus();
   const p1 = await pos(); await page.keyboard.press('ArrowRight'); ok((await pos()) !== p1, 'arrow keys move');
-  const dot = page.locator('.tl-dot').nth(1), ply = await dot.getAttribute('data-ply');
-  const r = await dot.boundingBox();
-  await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);      // markers overlap: the click must still go to the one under the pointer's centre
-  ok((await pos()).startsWith('Move ' + ply + ' '), `a marker jumps to its move ${ply}: ${await pos()}`);
+  // measure the marker once (its ply and its centre together), after the layout has stopped moving
+  const mark = () => page.evaluate(() => { const d = document.querySelectorAll('.tl-dot')[1], r = d.getBoundingClientRect(); return { ply: d.dataset.ply, x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  let m = await mark();
+  for (let i = 0; i < 20; i++) { await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); const n = await mark(); const still = n.x === m.x && n.y === m.y; m = n; if (still) break; }
+  const beforeMark = await pos();
+  await page.mouse.click(m.x, m.y);      // markers overlap: the click must still go to the one under the pointer's centre
+  await page.waitForFunction(p => document.querySelector('#tl-pos').innerText.startsWith('Move ' + p + ' '), m.ply, { timeout: 3000 }).catch(async () => {
+    const info = await page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return { under: e && (e.className || e.id || e.tagName), scrollY, dots: document.querySelectorAll('.tl-dot').length }; }, [m.x, m.y]);
+    throw new Error(`a marker should jump to its move ${m.ply}: it showed "${await pos()}" (before the click: "${beforeMark}"); clicked at ${Math.round(m.x)},${Math.round(m.y)} over ${JSON.stringify(info)}`);
+  });
+  const ply = m.ply;
   ok(await page.locator('#tl-wrap').getAttribute('aria-valuenow').then(v => +v === +ply), 'the slider value follows');
   ok(+(await page.locator('.tl-dot').first().evaluate(e => e.getBoundingClientRect().height)) >= 20, 'markers are big enough to hit');
 });
