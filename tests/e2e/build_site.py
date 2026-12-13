@@ -16,7 +16,7 @@ shutil.rmtree(out, ignore_errors=True)
 os.makedirs(os.path.join(out, "g"))
 for name in ("index.html", "board.js"):
     shutil.copy(os.path.join(ROOT, "docs", name), out)
-for name in ("vendor", "pieces"):
+for name in ("vendor", "pieces", "css", "js"):
     shutil.copytree(os.path.join(ROOT, "docs", name), os.path.join(out, name))
 games = []
 for f in sorted(glob.glob(os.path.join(ROOT, "tests", "fixtures", "*.json"))):

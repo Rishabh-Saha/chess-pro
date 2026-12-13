@@ -1,0 +1,67 @@
+/* Layout: reset, header, navigation, and the page grids. Sizes come from tokens.css. */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:calc(var(--hdr) + 8px)}
+html,body{margin:0;background:var(--bg);color:var(--text)}
+body{font:400 15px/1.5 var(--body);min-height:100dvh}
+body.nolock{overflow:hidden}
+h1,h2,h3,h4,p,ul,ol,dl,dd,figure{margin:0;padding:0}
+ul,ol{list-style:none}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:disabled{cursor:default}
+a{color:inherit}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:absolute;left:-999px;top:8px;z-index:100;padding:8px 14px;border-radius:var(--r1);background:var(--accent);color:var(--accent-ink);font-weight:600}
+.skip:focus{left:8px}
+.ic{width:20px;height:20px;flex:none}
+
+/* ---------- header ---------- */
+.top{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:var(--s5);height:var(--hdr);padding:0 var(--s5);background:rgba(13,16,20,.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
+.brand{display:flex;align-items:center;gap:10px;color:var(--text);text-decoration:none;font:700 19px/1 var(--display);letter-spacing:.2px;white-space:nowrap}
+.brand svg{width:30px;height:30px;flex:none}
+.tabs{display:flex;align-self:stretch;gap:var(--s1)}
+.tab{position:relative;padding:0 var(--s3);height:100%;border:0;background:none;color:var(--text2);font-weight:500;font-size:15px;transition:color var(--t1) var(--ease)}
+.tab:hover,.tab[aria-current="page"]{color:var(--text)}
+.tab[aria-current="page"]::after{content:"";position:absolute;left:var(--s3);right:var(--s3);bottom:-1px;height:2px;border-radius:2px 2px 0 0;background:var(--accent)}
+.top-r{margin-left:auto;display:flex;align-items:center;gap:var(--s2)}
+.iconbtn{display:grid;place-items:center;width:var(--tap);height:var(--tap);border:0;border-radius:var(--r2);background:none;color:var(--text2);transition:background var(--t1),color var(--t1)}
+.iconbtn:hover{background:var(--elev);color:var(--text)}
+.who-chip{display:inline-flex;align-items:center;height:32px;padding:0 var(--s3);border:1px solid var(--border);border-radius:var(--pill);color:var(--text2);font-size:13px;text-decoration:none;white-space:nowrap}
+.who-chip:hover{color:var(--text);border-color:var(--muted)}
+.tcmenu{position:relative}
+.tcbtn{display:none;align-items:center;gap:6px;height:36px;padding:0 var(--s3) 0 14px;border:1px solid var(--border);border-radius:var(--pill);background:var(--surface);font-weight:500;font-size:14px}
+.tcpop{display:flex;gap:2px;padding:3px;border:1px solid var(--border);border-radius:var(--pill);background:var(--surface)}
+.tcpop button{height:30px;padding:0 14px;border:0;border-radius:var(--pill);background:none;color:var(--text2);font-size:13.5px;font-weight:500;transition:background var(--t1),color var(--t1)}
+.tcpop button:hover{color:var(--text)}
+.tcpop button[aria-pressed="true"]{background:var(--elev);color:var(--text);box-shadow:inset 0 0 0 1px var(--accent)}
+
+/* bottom navigation (phones) */
+.bnav{display:none;position:fixed;left:0;right:0;bottom:0;z-index:40;height:calc(var(--bnav) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:rgba(13,16,20,.96);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--border)}
+.bnav button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:var(--tap);border:0;background:none;color:var(--muted);font-size:11.5px;font-weight:500}
+.bnav button[aria-current="page"]{color:var(--accent)}
+
+/* ---------- review page: three columns ---------- */
+.review{--pad:16px;--gap:8px;--plr:28px;--rh:44px;--navh:44px;--tl:0px;--evw:24px;
+  display:grid;grid-template-columns:clamp(240px,19vw,280px) minmax(0,1fr) clamp(340px,28vw,400px);gap:var(--s5);
+  height:calc(100dvh - var(--hdr));padding:var(--pad) var(--s5);max-width:1800px;margin:0 auto;align-items:stretch}
+@media (min-height:820px){.review{--tl:104px}}
+.col-center{container-type:inline-size;min-width:0;min-height:0;display:flex;flex-direction:column;align-items:center;gap:var(--gap);overflow-y:auto;overflow-x:hidden;scrollbar-width:none;
+  /* the board is as large as fits: limited by the column's width and by the height left under the header, result line, player bars, controls and timeline */
+  --bsz:max(300px,min(100cqw - var(--evw) - var(--gap),100dvh - var(--hdr) - 2*var(--pad) - var(--rh) - 2*var(--plr) - var(--navh) - var(--tl) - 5*var(--gap)));
+  --stagew:calc(var(--bsz) + var(--evw) + var(--gap))}
+.col-center::-webkit-scrollbar{display:none}
+.stage{width:var(--stagew);max-width:100%;display:flex;flex-direction:column;gap:var(--gap);flex:none}
+.boardrow{display:flex;gap:var(--gap);align-items:stretch}
+#board{width:var(--bsz);flex:none}
+.evalbar{position:relative;width:var(--evw);flex:none;border-radius:var(--r1);overflow:hidden;background:#07090b;border:1px solid var(--border)}
+.pl{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);height:var(--plr);margin-left:calc(var(--evw) + var(--gap))}
+.col-side{min-width:0;min-height:0;display:flex;flex-direction:column;gap:var(--s3)}
+.games{min-height:0}
+.state-card{display:none}
+.review.empty .col-center,.review.empty .col-side{display:none}
+.review.empty .state-card{display:grid;grid-column:2/-1;place-items:center}
+
+/* ---------- other pages ---------- */
+.page{max-width:1160px;margin:0 auto;padding:var(--s5) var(--s5) var(--s7);display:flex;flex-direction:column;gap:var(--s4)}

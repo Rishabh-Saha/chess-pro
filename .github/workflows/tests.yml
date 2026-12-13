@@ -12,6 +12,8 @@ on:
       - "tests/**"
       - "docs/index.html"
       - "docs/board.js"
+      - "docs/css/**"
+      - "docs/js/**"
       - "docs/vendor/**"
       - "data/**"
       - "requirements.txt"

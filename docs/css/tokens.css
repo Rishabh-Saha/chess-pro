@@ -1,0 +1,32 @@
+/* Design tokens: colours, type, spacing, radii, motion. Everything else reads these. */
+:root{
+  /* surfaces */
+  --bg:#0D1014; --surface:#161A20; --elev:#1E242C; --border:#2B323C;
+  /* text */
+  --text:#F1F3F5; --text2:#B4BDC8; --muted:#929EAC;
+  /* accent: used only for the primary action, the selected state and key highlights */
+  --accent:#E8B04B; --accent-ink:#17120A; --accent-soft:rgba(232,176,75,.14);
+  /* move grades (always paired with a symbol so colour is never the only cue) */
+  --great:#5BC0EB; --best:#74C365; --excellent:#A8CC65; --good:#93A09D;
+  --inacc:#EBC458; --mistake:#F59A50; --blunder:#F06565; --book:#B89B79;
+  /* outcomes and players */
+  --win:var(--best); --loss:var(--blunder); --draw:var(--good);
+  --you:#E8B04B; --them:#6FA8DC;
+  /* type */
+  --display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
+  --body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+  /* spacing: an 8px scale */
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px;
+  /* radii */
+  --r1:8px; --r2:12px; --r3:16px; --pill:999px;
+  /* motion */
+  --t1:150ms; --t2:200ms; --t3:250ms; --ease:cubic-bezier(.2,.7,.2,1);
+  /* chrome sizes */
+  --hdr:60px; --bnav:64px; --tap:44px;
+  --shadow:0 1px 2px rgba(0,0,0,.35),0 8px 24px rgba(0,0,0,.28);
+  color-scheme:dark;
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
+}

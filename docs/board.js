@@ -17,15 +17,16 @@
     slate: { name: 'Slate', l: '#e8e2cf', d: '#6c8576' },
   };
   const KEY = 'chess-review-board-v1';
-  const prefs = Object.assign({ theme: 'green', set: 'cburnett', sound: true, coords: true },
+  const prefs = Object.assign({ theme: 'green', set: 'cburnett', sound: true, coords: true, anim: true, arrow: true },
     (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })());
   if (!THEMES[prefs.theme]) prefs.theme = 'green';
   if (!SETS[prefs.set]) prefs.set = 'cburnett';
 
+  const reduced = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const css = document.createElement('style');
   css.textContent = `
-.cb{position:relative;aspect-ratio:1/1;user-select:none;-webkit-user-select:none;touch-action:manipulation;border-radius:4px;overflow:hidden;
-  box-shadow:0 0 0 1px rgba(0,0,0,.35),0 14px 36px rgba(0,0,0,.35);cursor:default}
+.cb{position:relative;aspect-ratio:1/1;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation;border-radius:6px;overflow:hidden;
+  box-shadow:0 0 0 1px rgba(255,255,255,.09),0 0 0 4px rgba(0,0,0,.28),0 14px 36px rgba(0,0,0,.35);cursor:default}
 .cb>*{position:absolute;inset:0;width:100%;height:100%}
 .cb-bg .l{fill:var(--cb-l)}.cb-bg .d{fill:var(--cb-d)}
 .cb-bg text{font:600 22px "IBM Plex Sans",system-ui,sans-serif}
@@ -33,15 +34,16 @@
 .cb.nocoords .cb-bg text{display:none}
 .cb-hl,.cb-pc{pointer-events:none}
 .cb-h,.cb-p{position:absolute;left:0;top:0;width:12.5%;height:12.5%}
-.cb-h.last{background:rgba(255,236,64,.45)}
+.cb-h.last{background:rgba(232,176,75,.42)}
 .cb-h.sel{background:rgba(20,85,30,.5)}
 .cb-h.hover{box-shadow:inset 0 0 0 4px rgba(255,255,255,.65)}
-.cb-h.dest{background:radial-gradient(rgba(0,0,0,.2) 18%,transparent 19%)}
-.cb-h.dest.cap{background:radial-gradient(transparent 0 79%,rgba(0,0,0,.2) 80%)}
+.cb-h.dest{background:radial-gradient(rgba(20,32,20,.38) 0 17%,transparent 18%)}
+.cb-h.dest.cap{background:radial-gradient(transparent 0 64%,rgba(20,32,20,.42) 65%)}
 .cb-h.check{background:radial-gradient(ellipse at center,rgba(255,0,0,1) 0%,rgba(231,0,0,1) 25%,rgba(169,0,0,0) 89%,rgba(158,0,0,0) 100%)}
 .cb-p{background-size:cover;background-repeat:no-repeat;will-change:transform;transition:transform .2s cubic-bezier(.25,.6,.3,1),opacity .15s}
 .cb-p.gone{opacity:0}
 .cb-p.drag{transition:none;z-index:5;transform-origin:center;filter:drop-shadow(0 6px 8px rgba(0,0,0,.35))}
+.cb-p.nomove{transition:none}
 .cb.movable .cb-pc{cursor:pointer}
 .cb-ov{pointer-events:none}
 .cb-promo{z-index:20;background:rgba(0,0,0,.5)}
@@ -137,7 +139,7 @@ ${Object.keys(SETS).map(s => PIECES.map(p => `[data-pieces="${s}"] .cb-p.${p}{ba
       this.el.dataset.fen = this.s.fen;
       if (fenCh || orCh) { this.sel = null; this.user = []; this.closePicker(); }
       if (orCh) { this.drawBg(); this.pc.innerHTML = ''; this.els = new Map(); this.cur = new Map(); }
-      if (fenCh || orCh) this.drawPieces(opt.anim !== false && !orCh, opt.sound !== false);
+      if (fenCh || orCh) this.drawPieces(opt.anim !== false && prefs.anim && !reduced() && !orCh, opt.sound !== false);
       this.el.classList.toggle('movable', !!this.s.dests);
       this.el.style.touchAction = this.s.dests || this.o.onSquare ? 'none' : 'manipulation';
       this.drawHl(); this.drawOv();
@@ -188,7 +190,7 @@ ${Object.keys(SETS).map(s => PIECES.map(p => `[data-pieces="${s}"] .cb-p.${p}{ba
       const [x1, y1] = this.xy(from), [x2, y2] = this.xy(to);
       const L = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / L, uy = (y2 - y1) / L, hw = w * 1.7, hl = w * 2.2;
       const sx = x1 + ux * 18, sy = y1 + uy * 18, ex = x2 - ux * (hl + 6), ey = y2 - uy * (hl + 6), tx = x2 - ux * 6, ty = y2 - uy * 6;
-      return `<g opacity=".82"><line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="${color}" stroke-width="${w}" stroke-linecap="butt"/>` +
+      return `<g class="cb-arrow" opacity=".82"><line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="${color}" stroke-width="${w}" stroke-linecap="butt"/>` +
         `<polygon points="${tx},${ty} ${ex - uy * hw},${ey + ux * hw} ${ex + uy * hw},${ey - ux * hw}" fill="${color}"/></g>`;
     }
     drawOv() {
@@ -200,9 +202,9 @@ ${Object.keys(SETS).map(s => PIECES.map(p => `[data-pieces="${s}"] .cb-p.${p}{ba
       });
       const b = this.s.badge;
       if (b && b.sq) {
-        const [cx, cy] = this.xy(b.sq), x = Math.min(cx + 36, 776), y = Math.max(cy - 36, 24);
-        h += `<circle cx="${x}" cy="${y}" r="24" fill="${b.c}" stroke="rgba(0,0,0,.35)" stroke-width="2"/>` +
-          `<text x="${x}" y="${y + 8}" text-anchor="middle" font-size="${b.b.length > 1 ? 22 : 24}" font-weight="700" font-family="IBM Plex Mono,monospace" fill="#17120a">${b.b}</text>`;
+        const [cx, cy] = this.xy(b.sq), x = cx + 30, y = cy - 30;
+        h += `<circle cx="${x}" cy="${y}" r="19" fill="${b.c}" stroke="rgba(0,0,0,.4)" stroke-width="2"/>` +
+          `<text x="${x}" y="${y + 7}" text-anchor="middle" font-size="${b.b.length > 1 ? 18 : 21}" font-weight="700" font-family="IBM Plex Mono,monospace" fill="#17120a">${b.b}</text>`;
       }
       this.ov.innerHTML = h;
     }
@@ -261,8 +263,9 @@ ${Object.keys(SETS).map(s => PIECES.map(p => `[data-pieces="${s}"] .cb-p.${p}{ba
       d.moved = true;
       const b = this.el.getBoundingClientRect(), z = b.width / 8;
       d.el.classList.add('drag');
-      d.el.style.transform = `translate(${e.clientX - b.left - z / 2}px,${e.clientY - b.top - z / 2}px) scale(1.08)`;
-      const h = this.sqAt(e);
+      const touch = e.pointerType === 'touch', lift = touch ? z * 0.9 : 0;   // a finger would hide the piece
+      d.el.style.transform = `translate(${e.clientX - b.left - z / 2}px,${e.clientY - b.top - z / 2 - lift}px) scale(${touch ? 1.3 : 1.08})`;
+      const h = this.sqAt({ clientX: e.clientX, clientY: e.clientY - lift });
       if (h !== this.hover) { this.hover = h; this.drawHl(); }
     }
     up(e) {
@@ -279,7 +282,7 @@ ${Object.keys(SETS).map(s => PIECES.map(p => `[data-pieces="${s}"] .cb-p.${p}{ba
       if (!d) return;
       if (d.moved) {
         d.el.classList.remove('drag');
-        const t = this.sqAt(e);
+        const t = this.sqAt({ clientX: e.clientX, clientY: e.clientY - (e.pointerType === 'touch' ? this.el.getBoundingClientRect().width / 8 * 0.9 : 0) });
         if (t && t !== d.sq && this.canMove(d.sq, t)) {
           if (this.isPromotion(d.sq, t)) { d.el.style.transform = this.tr(d.sq); this.sel = null; this.drawHl(); this.attempt(d.sq, t, true); return; }
           d.el.style.transition = 'none'; d.el.style.transform = this.tr(t); void d.el.offsetWidth; d.el.style.transition = '';

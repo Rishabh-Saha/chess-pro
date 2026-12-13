@@ -26,7 +26,7 @@ flowchart TB
   NT["ntfy.sh"]
   PH["Push notification<br/>on your phone"]
 
-  PA["GitHub Pages<br/>index.html, board.js,<br/>chess.js, pieces/"]
+  PA["GitHub Pages<br/>index.html, css/, js/,<br/>board.js, chess.js, pieces/"]
   BR["Your browser<br/>Review, Patterns,<br/>Openings, Practice"]
   LS[("localStorage<br/>practice progress,<br/>board settings")]
 
@@ -100,17 +100,61 @@ Measured on four cores locally, a game takes about 45 seconds. A run with a few 
 
 ## The page
 
-- **Summary at the top of each game:** the result and how it ended, both players with rating, your rating change and accuracy, a short comment on how the game went, and counts of your best, excellent, mistake, blunder and miss moves. Click a count to step through those moves, or "Show the turning point" to jump to the move that decided the game.
-- **Game review:** board with eval bar and graph, the better move as an arrow, clocks, a grade for every move (great, best, excellent, good, inaccuracy, mistake, blunder, plus book and miss), a note on every move, the time spent on each move, where the game left opening theory, and "Find the better move yourself". Keys: left and right arrows, Home and End, N and P for the next and previous key moment.
-- **Your danger signals** (top of the patterns page): a small model trained on your own moves that finds the situations in which *you* make more mistakes than in similar positions, such as right after your opponent's mistake or with a piece already loose. Each comes with how much it raises your mistake chance, a likely range, a habit to build, examples and a month-by-month trend.
-- **Your patterns:** your mistakes grouped by cause, each with a habit to build and examples; mistakes and accuracy by game phase; what differed in mistakes with no tactic; mistake rate by time spent and by clock left.
-- **Openings:** your first moves as White and replies as Black with results, results by opening, and the positions where you leave theory, with the book moves you could have played.
-- **Practice:** positions from your own mistakes where one move clearly stood out. Spaced repetition (1, 3, 7, 21, 60 days). A focus menu narrows them to positions where your danger signals were present. A wrong move is shown and then taken back; a right one stays, and after the engine's top move the engine's reply is played. When a pawn reaches the last rank a picker asks for queen, knight, rook or bishop, and the answer must match the whole move: a queen does not count as a knight promotion.
-- **Spot the danger** (in Practice): positions from your games just after your opponent moved; click every piece of yours that is loose (undefended and attacked, or attacked by a cheaper piece), or say nothing is.
-- **Board:** classic open-licensed piece sets (cburnett and Merida, see `docs/pieces/README.md`), four colour themes, sliding moves, drag and drop or click-click with legal-move dots, check highlight, right-drag arrows and right-click circles, and short synthesised move sounds. The Board button opens the settings.
-- The All / Rapid / Blitz switch filters every page: the open game stays if it fits, otherwise the newest matching game opens, and if none match the page says so. The danger-signal model is the exception: it always uses all rapid and blitz games, and the page says so. `?g=<game id>` opens a game and `?view=patterns`, `openings` or `practice` opens a page; the notifications link to games this way.
+Chess Pro is one page with four destinations: **Review**, **Patterns**, **Openings** and **Practice**. On a wide screen they are tabs in a 60px header with the All / Rapid / Blitz switch on the right. On a phone the header shrinks to the name, a time-control menu and settings, and the four destinations move to a bottom bar. The browser's back and forward buttons move between pages, and `?g=<game id>` and `?view=patterns`, `openings` or `practice` open a game or a page (the notifications link to games this way).
 
-Practice progress and board settings live in your browser's localStorage (`chess-review-practice-v1`, `chess-review-spot-v1`, `chess-review-board-v1`). Nothing is sent anywhere, and they are not shared between devices.
+- **Review, wide screens:** three columns: recent games (search, result / colour / time-control filters, grouped by day), the board, and the review panel. The board is sized from the window's width and height, so the board and the move buttons fit on screen at 1280 × 720 and up. With less width the games list becomes a drawer.
+- **Review, phones:** the board is the first thing on the page, with a one-line result header above it, the clocks beside it, a slim evaluation bar and the move buttons right under it. The key moment, with its explanation, is a card below. The games list is a bottom sheet; choosing a game closes it. Starting a retry or picking a key moment scrolls the board into view, and closing the retry returns you to where you were.
+- **Result header:** the result and how it ended, your rating change, opponent, time control and move count. "Game summary" opens the report: a coach summary, both accuracies as bars, your move grades, accuracy by phase, time per move, the opening and the turning point.
+- **Coaching panel:** the key moment (for example "8… Nh5 ? Mistake"), the win probability lost, the evaluation before and after, a short note on what happened, "Find a better move", the best move and the engine line (both folded), and Previous / Next. Keys: left and right arrows, Home and End, N and P for key moments, F flips the board.
+- **Learn mode:** a switch in the coaching panel. In Learn mode your own mistakes hide the arrow, the better move, the engine line and the explanation until you try the position or press "Show explanation". It is remembered in your browser.
+- **Evaluation timeline:** click, tap or drag across the graph to move through the game, or use the arrow keys. Marks show your mistakes, blunders and great moves, with the turning point ringed; hovering or tapping shows the move and its grade. Markers can overlap, so a click goes to the nearest one.
+- **Patterns:** an improvement plan of up to three priorities, each with how much more often you slip in that situation, a habit to build, an example and a "Practise these positions" button; progress over your latest 10, 25, 50 or 100 games; the danger-signal cards; your recurring mistakes; and folded sections for game phases, time use, monthly trends and how the model works.
+- **Your danger signals:** a small model trained on your own moves that finds the situations in which *you* make more mistakes than in similar positions, such as right after your opponent's mistake or with a piece already loose. Each comes with how much it raises your mistake chance, a likely range, a habit to build and examples. They are patterns, not proven causes.
+- **Openings:** As White and As Black tabs, your most played opening, a sortable table with games, score, a win / draw / loss bar, accuracy and the evaluation at move 10 (rows with fewer than 3 games are dimmed), and the positions where you leave theory, with small board previews.
+- **Practice:** positions from your own mistakes where one move clearly stood out, with the board first and the side to move stated. Sessions of 5, 10 or 20 positions show progress and end with a summary. Spaced repetition (1, 3, 7, 21, 60 days) puts due positions first, and the focus menu narrows them to your danger signals. A wrong move is shown and then taken back; a right one stays, and after the engine's top move the engine's reply is played. A pawn reaching the last rank asks for queen, rook, bishop or knight, and the answer must match the whole move.
+- **Spot the danger** (in Practice): positions from your games just after your opponent moved; click every piece of yours that is loose (undefended and attacked, or attacked by a cheaper piece), or say nothing is.
+- **Board:** classic open-licensed piece sets (cburnett and Merida, see `docs/pieces/README.md`), four colour themes, sliding moves, drag and drop or click-click with legal-move dots, check highlight, right-drag arrows and right-click circles, and short synthesised move sounds. The settings button (the gear) opens a dialog with previews for the colour and the pieces, and switches for animations, sounds, coordinates and the recommended-move arrow.
+- The All / Rapid / Blitz switch filters every page: the open game stays if it fits, otherwise the newest matching game opens, and if none match the page says so. The danger-signal model is the exception: it always uses all rapid and blitz games, and the page says so.
+- **States and accessibility:** skeleton placeholders while the reviews load, and messages with a retry button when a file fails to load or no game matches. Buttons have names, keyboard focus is visible, the timeline is a slider you can drive with the arrow keys, animations stop when your system asks for reduced motion, and the layout holds at 200% zoom.
+
+### Before and after
+
+Screenshots of all four pages on desktop (1440 × 900) and phone (390 × 844) are in [`design/screenshots/before`](design/screenshots/before) and [`design/screenshots/after`](design/screenshots/after).
+
+| | Before | After |
+|---|---|---|
+| Review, desktop | ![](design/screenshots/before/desktop-review.png) | ![](design/screenshots/after/desktop-review.png) |
+| Review, phone | ![](design/screenshots/before/mobile-review.png) | ![](design/screenshots/after/mobile-review.png) |
+
+### Frontend code
+
+There is no build step: the browser loads the files below as they are.
+
+```
+docs/
+├── index.html        the page shell: header, bottom bar, the four pages, dialogs
+├── board.js          the chessboard (classic script; exposes ChessBoard and BoardPrefs)
+├── css/
+│   ├── tokens.css      colours, spacing, type, radii, motion
+│   ├── layout.css      header, navigation, the review grid, board sizing
+│   ├── components.css  buttons, cards, timeline, coaching panel, tables, dialogs
+│   └── responsive.css  the drawer (under 1100px) and the phone layout (under 820px)
+├── js/               native ES modules
+│   ├── app.js          start-up, page routing and history, click and key handling
+│   ├── state.js        the one shared state object
+│   ├── storage.js      localStorage (practice progress, board and display settings)
+│   ├── util.js         grades, formatting, chess helpers
+│   ├── review.js       result header, coaching panel, Learn mode, moves, report
+│   ├── games.js        the games list, search and filters
+│   ├── charts.js       evaluation timeline, time chart, accuracy bars, board previews
+│   ├── patterns.js     improvement plan, progress, danger signals
+│   ├── openings.js     openings table and where you leave theory
+│   └── practice.js     Find the move, Spot the danger, sessions and spaced repetition
+├── vendor/           chess.js (legal moves)
+└── pieces/           piece sets
+```
+
+Practice progress, board settings and your Learn mode choice live in your browser's localStorage (`chess-review-practice-v1`, `chess-review-spot-v1`, `chess-review-board-v1`, `chess-review-ui-v1`). Nothing is sent anywhere, and they are not shared between devices.
 
 ## Data files
 
@@ -152,7 +196,7 @@ python -m http.server -d docs 8000
 python -m unittest discover tests
 ```
 
-Use `--pgn file.pgn` to review a local PGN file instead of fetching from Chess.com. Use `--reannotate` to redo the notes, grades and statistics of every saved review from its saved engine lines, with no network and no engine (this is also what every refresh does for old games). Run the tests with `python -m unittest discover tests`; for the browser tests run `npm i playwright && npx playwright install chromium`, then `python tests/e2e/build_site.py /tmp/site && node tests/e2e/run.mjs /tmp/site`. For a faster first run on a machine with several cores, start one process per core with `--threads 1 --shard K/N` (K = 0 to N-1), then run once more without `--shard` to write `index.json`. If you change grading or explanation logic in `review.py`, bump its `VERSION` so saved games are re-analysed; changes in `coach.py` need no engine time and apply to old games on the next run.
+Use `--pgn file.pgn` to review a local PGN file instead of fetching from Chess.com. Use `--reannotate` to redo the notes, grades and statistics of every saved review from its saved engine lines, with no network and no engine (this is also what every refresh does for old games). Run the tests with `python -m unittest discover tests`; for the browser tests (49: layout at ten window sizes from 320 × 700 to 1920 × 1080, navigation and history, Learn mode, the games drawer, the timeline, practice sessions, promotion, settings, load failures and accessibility) run `npm i playwright && npx playwright install chromium`, then `python tests/e2e/build_site.py /tmp/site && node tests/e2e/run.mjs /tmp/site`. For a faster first run on a machine with several cores, start one process per core with `--threads 1 --shard K/N` (K = 0 to N-1), then run once more without `--shard` to write `index.json`. If you change grading or explanation logic in `review.py`, bump its `VERSION` so saved games are re-analysed; changes in `coach.py` need no engine time and apply to old games on the next run.
 
 ## Saved reviews are protected
 

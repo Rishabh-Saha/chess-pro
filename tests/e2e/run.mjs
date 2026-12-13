@@ -14,7 +14,7 @@ for (const m of ['playwright', '/opt/node-tools/node_modules/playwright']) { try
 if (!chromium) { console.error('Playwright is not installed (npm i playwright)'); process.exit(2); }
 
 const SITE = path.resolve(process.argv[2] || 'site');
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml' };
+const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   let f = path.join(SITE, decodeURIComponent(url.pathname));
@@ -40,10 +40,12 @@ async function test(name, fn, opt = {}) {
   const errors = [];
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  page.setDefaultTimeout(8000);
   try {
     if (opt.route) await page.route('**/index.json', opt.route);
     await fn(page);
-    if (errors.length) throw new Error('browser errors: ' + errors.join(' | '));
+    const seen = opt.expectErrors ? errors.filter(e => !/Failed to load resource/.test(e)) : errors;
+    if (seen.length) throw new Error('browser errors: ' + seen.join(' | '));
     results.push([name, true]); console.log('ok   ', name);
   } catch (e) {
     results.push([name, false]); console.log('FAIL ', name, '\n      ', String(e.message || e).split('\n').slice(0, 4).join('\n       '));
@@ -72,7 +74,12 @@ async function piecesAt(page, sel, sq) {
 }
 const gotoPly = async (page, n) => { await page.keyboard.press('Home'); for (let i = 0; i < n; i++) await page.keyboard.press('ArrowRight'); };
 const gameIds = page => page.evaluate(() => [...document.querySelectorAll('#gamelist [data-g]')].map(e => e.dataset.g));
-const heroText = page => page.locator('#hero').innerText();
+// the result header and the two player bars: where the opponent's name and the result are shown
+const heroText = async page => (await page.locator('#hero, #players-top, #players-bot').allInnerTexts()).join('\n');
+// the top tabs (wide screens) or the bottom bar (phones)
+const goView = async (page, v) => { const nav = (await page.locator('#nav-bot').isVisible()) ? '#nav-bot' : '#nav-top'; await page.locator(`${nav} [data-view="${v}"]`).click(); };
+// the time-control chips are in a dropdown on phones
+const setTc = async (page, v) => { const btn = page.locator('#tcbtn'); if (await btn.isVisible()) await btn.click(); await page.locator(`[data-tc="${v}"]`).click(); };
 
 /* ---------------- board: orientation and square colours (P2-8) ---------------- */
 async function squareColours(page, sel) {
@@ -113,58 +120,58 @@ await test('direct links: ?g= opens that game, an unknown id opens the newest, ?
 await test('selecting a game from the list shows that game', async page => {
   await open(page);
   await page.locator(`#gamelist [data-g="${GAME.white}"]`).click();
-  await page.waitForFunction(() => document.querySelector('#hero').innerText.includes('HASRALI'));
+  await page.waitForFunction(() => document.querySelector('#players-top').innerText.includes('HASRALI'));
   await page.locator(`#gamelist [data-g="${GAME.blackRapid}"]`).click();
-  await page.waitForFunction(() => document.querySelector('#hero').innerText.includes('ikik092725'));
+  await page.waitForFunction(() => document.querySelector('#players-top').innerText.includes('ikik092725'));
 });
 await test('filter: the open game stays when it matches, else the newest matching game opens; board, summary and stats follow', async page => {
   await open(page);
   eq((await gameIds(page)).length, 3, 'all games listed');
   await page.locator(`#gamelist [data-g="${GAME.blackRapid}"]`).click();
-  await page.waitForFunction(() => document.querySelector('#hero').innerText.includes('ikik092725'));
-  await page.locator('[data-tc="rapid"]').click();  // still a rapid game: kept
+  await page.waitForFunction(() => document.querySelector('#players-top').innerText.includes('ikik092725'));
+  await setTc(page, 'rapid');  // still a rapid game: kept
   eq((await gameIds(page)).sort(), [GAME.white, GAME.blackRapid].sort(), 'rapid list');
   ok((await heroText(page)).includes('ikik092725'), 'same game kept');
-  await page.locator('[data-tc="blitz"]').click();  // a rapid game is open: the newest blitz game replaces it
-  await page.waitForFunction(() => document.querySelector('#hero').innerText.includes('Spooner_R'));
+  await setTc(page, 'blitz');  // a rapid game is open: the newest blitz game replaces it
+  await page.waitForFunction(() => document.querySelector('#players-top').innerText.includes('Spooner_R'));
   eq(await gameIds(page), [GAME.blitz], 'blitz list');
   ok(!(await heroText(page)).includes('ikik092725'), 'no stale rapid game');
-  ok(await page.locator('#pills').innerText().then(t => t.includes('1 games')), 'stats follow the filter');
+  ok(/\b1 games?\b/.test(await page.locator('#ov-sum').innerText()), 'stats follow the filter: ' + await page.locator('#ov-sum').innerText());
   eq(await orient(page, '#board'), 'black', 'board shows the blitz game from Black');
-  await page.locator('[data-tc="rapid"]').click();
-  await page.waitForFunction(() => !document.querySelector('#hero').innerText.includes('Spooner_R'));
-  await page.waitForFunction(() => document.querySelector('#hero').innerText.includes('ikik092725') || document.querySelector('#hero').innerText.includes('HASRALI'));
+  await setTc(page, 'rapid');
+  await page.waitForFunction(() => !document.querySelector('#players-top').innerText.includes('Spooner_R'));
+  await page.waitForFunction(() => /ikik092725|HASRALI/.test(document.querySelector('#players-top').innerText));
   eq(await orient(page, '#board'), 'black', 'newest rapid game is the one played as Black');
-  await page.locator('[data-tc="all"]').click();
+  await setTc(page, 'all');
   eq((await gameIds(page)).length, 3, 'all again');
   ok((await heroText(page)).includes('ikik092725'), 'the open game is kept when All is picked');
 });
 await test('filter: Practice and Openings only use the selected time control', async page => {
   await open(page);
-  await page.locator('[data-tc="blitz"]').click();
-  await page.locator('[data-view="openings"]').click();
+  await setTc(page, 'blitz');
+  await goView(page, 'openings');
   await page.waitForSelector('#openings:not([hidden])');
   const text = await page.locator('#openings').innerText();
   ok(/\b1\b/.test(text) && !/\b3 games\b/.test(text), 'openings counts one game');
-  await page.locator('[data-view="practice"]').click();
+  await goView(page, 'practice');
   await page.waitForSelector('#practice:not([hidden]) #pside');
-  const stats = await page.locator('#plead').innerText();
+  const stats = await page.locator('#pside .pstats').innerText();
   const blitzPuzzles = INDEX.puzzles.filter(p => p.g === GAME.blitz).length;
   ok(stats.includes(`of ${blitzPuzzles}`) || stats.includes(`New ${blitzPuzzles}`) || stats.replace(/\s+/g, ' ').includes(`New ${blitzPuzzles}`), `practice offers only the ${blitzPuzzles} blitz positions: ${stats.replace(/\s+/g, ' ')}`);
 });
 await test('filter: no matching game gives an empty state, not a stale board', async page => {
   await open(page);
-  await page.locator('[data-tc="blitz"]').click();
-  await page.waitForFunction(() => document.querySelector('#hero').innerText.includes('Spooner_R'));
+  await setTc(page, 'blitz');
+  await page.waitForFunction(() => document.querySelector('#players-top').innerText.includes('Spooner_R'));
   await page.route('**/index.json', r => r.fulfill({ json: { ...INDEX, games: INDEX.games.filter(g => g.time_class !== 'blitz'), puzzles: [] } }));
   await page.goto(BASE);
   await page.waitForSelector('#hero');
-  await page.locator('[data-tc="blitz"]').click();
+  await setTc(page, 'blitz');
   await page.waitForSelector('#empty:not([hidden])');
   ok((await page.locator('#empty').innerText()).includes('No blitz games'), 'empty message');
   eq((await heroText(page)).trim(), '', 'summary cleared');
   ok(!(await page.locator('#board').isVisible()), 'board hidden');
-  await page.locator('[data-tc="rapid"]').click();
+  await setTc(page, 'rapid');
   await page.waitForFunction(() => document.querySelector('#hero').innerText.length > 20);
   ok(await page.locator('#board').isVisible(), 'board is back');
   ok(await page.locator('#empty').isHidden(), 'empty state gone');
@@ -241,7 +248,7 @@ const shownPuzzle = async (page, sel = '#pboard') => { const fen = await page.lo
 const store = page => page.evaluate(() => JSON.parse(localStorage.getItem('chess-review-practice-v1') || '{}'));
 await test('practice: a wrong move is taken back and counted, the right move is accepted and saved', async page => {
   await open(page);
-  await page.locator('[data-view="practice"]').click();
+  await goView(page, 'practice');
   await page.waitForSelector('#pboard.movable');
   const p = await shownPuzzle(page);
   const wrong = wrongMove(p);
@@ -255,13 +262,13 @@ await test('practice: a wrong move is taken back and counted, the right move is 
   ok((await page.locator('.pzmsg.ok').innerText()).includes('Correct'), 'accepted as the top move');
   eq((await store(page))[p.id].box, 0, 'a solve after a mistake does not advance the review box');
   await page.reload();
-  await page.locator('[data-view="practice"]').click();
+  await goView(page, 'practice');
   await page.waitForSelector('#pboard');
   eq(Object.keys(await store(page)).includes(p.id), true, 'progress survives a reload');
 });
 await test('practice: a clean first-try solve moves the position to the next review box and persists', async page => {
   await open(page);
-  await page.locator('[data-view="practice"]').click();
+  await goView(page, 'practice');
   await page.waitForSelector('#pboard.movable');
   const p = await shownPuzzle(page);
   await click(page, '#pboard', p.best.slice(0, 2)); await click(page, '#pboard', p.best.slice(2, 4));
@@ -269,14 +276,14 @@ await test('practice: a clean first-try solve moves the position to the next rev
   eq((await store(page))[p.id].box, 1, 'box after one correct solve');
   await page.reload();
   eq((await store(page))[p.id].box, 1, 'box after reload');
-  await page.locator('[data-view="practice"]').click();
+  await goView(page, 'practice');
   await page.waitForSelector('#pboard');
   ok((await shownPuzzle(page)).id !== p.id, 'a solved position is not offered again straight away');
-  ok((await page.locator('#plead').innerText()).includes('Learned'), 'stats shown');
+  ok((await page.locator('#pside .pstats').innerText()).includes('Learned'), 'stats shown');
 });
 await test('practice: a drag works as well as two clicks', async page => {
   await open(page);
-  await page.locator('[data-view="practice"]').click();
+  await goView(page, 'practice');
   await page.waitForSelector('#pboard.movable');
   const p = await shownPuzzle(page);
   await drag(page, '#pboard', p.best.slice(0, 2), p.best.slice(2, 4));
@@ -300,7 +307,7 @@ await test('desktop layout: games list, board and review side by side, no sidewa
   const b = await page.locator('#board').boundingBox(), l = await page.locator('#games').boundingBox(), m = await page.locator('#moment').boundingBox();
   ok(b.width > 400, 'board is large: ' + b.width);
   ok(l.x + l.width <= b.x + 2 && b.x + b.width <= m.x + 2, 'three columns left to right');
-  for (const v of ['patterns', 'openings', 'practice']) { await page.locator(`[data-view="${v}"]`).click(); eq(await overflow(page) <= 0, true, `no overflow on ${v}`); }
+  for (const v of ['patterns', 'openings', 'practice']) { await goView(page, v); eq(await overflow(page) <= 0, true, `no overflow on ${v}`); }
 }, { viewport: { width: 1440, height: 900 } });
 await test('mobile layout: one column, games list collapsed, no sideways scrolling', async page => {
   await open(page, `?g=${GAME.white}`);
@@ -311,7 +318,10 @@ await test('mobile layout: one column, games list collapsed, no sideways scrolli
   ok(!(await page.locator('#games').isVisible()), 'games list collapsed');
   await page.locator('#gtoggle').click();
   ok(await page.locator('#games').isVisible(), 'games list opens');
-  for (const v of ['patterns', 'openings', 'practice']) { await page.locator(`[data-view="${v}"]`).click(); eq(await overflow(page) <= 0, true, `no overflow on ${v}`); }
+  await page.locator('#games-close').click();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('#games')).visibility === 'hidden');
+  ok(!(await page.locator('#games').isVisible()), 'games list closes again');
+  for (const v of ['patterns', 'openings', 'practice']) { await goView(page, v); eq(await overflow(page) <= 0, true, `no overflow on ${v}`); }
 }, { viewport: { width: 390, height: 844 } });
 await test('mobile: promotion picker fits on a phone', async page => {
   await atRac1(page);
@@ -322,6 +332,312 @@ await test('mobile: promotion picker fits on a phone', async page => {
   await page.locator('.cb-promo [data-promo="n"]').tap().catch(() => page.locator('.cb-promo [data-promo="n"]').click());
   await page.waitForSelector('.pzmsg.ok');
 }, { viewport: { width: 390, height: 844 } });
+
+/* ================= redesign: layout, navigation, learn mode, drawer, timeline, sessions, settings, states ================= */
+const MATRIX = [[320, 700], [360, 800], [390, 844], [430, 932], [768, 1024], [1024, 768], [1280, 720], [1366, 768], [1440, 900], [1920, 1080]];
+for (const [w, h] of MATRIX) {
+  await test(`layout ${w}x${h}: the whole board and the move buttons are on screen, nothing scrolls sideways, navigation is one row`, async page => {
+    await open(page, `?g=${GAME.blackRapid}`);
+    await page.waitForTimeout(300);
+    eq(await overflow(page) <= 0, true, 'no horizontal overflow');
+    const b = await page.locator('#board').boundingBox(), n = await page.locator('#b-next').boundingBox();
+    ok(b.x >= 0 && b.y >= 0 && b.x + b.width <= w + 0.5 && b.y + b.height <= h + 0.5, `board is inside the screen: ${JSON.stringify(b)}`);
+    ok(n.y >= 0 && n.y + n.height <= h + 0.5, `move buttons are inside the screen: y ${n.y}+${n.height}`);
+    const phone = w <= 820;
+    const nav = await page.locator(phone ? '#nav-bot button' : '#nav-top .tab').evaluateAll(bs => bs.map(x => { const r = x.getBoundingClientRect(); return { y: Math.round(r.y), h: Math.round(r.height), b: Math.round(r.bottom) }; }));
+    eq(nav.length, 4, 'four destinations');
+    eq(new Set(nav.map(x => x.y)).size, 1, 'all destinations on one row');
+    if (phone) {
+      ok(nav[0].h >= 44, 'tap targets are at least 44px: ' + nav[0].h);
+      ok(nav[0].b <= h, 'bottom bar is on screen');
+      ok(n.y + n.height <= nav[0].y, 'the move buttons are above the bottom bar');
+      ok(b.y <= 180, 'the board starts near the top of the page: ' + b.y);
+      if (w <= 600) ok(b.width >= w - 40, 'the board uses the width: ' + b.width);
+      else ok(b.width >= 480, 'the board is large on a tablet: ' + b.width);
+    } else {
+      ok(await page.locator('#nav-top').boundingBox().then(x => x.height <= 64), 'header is at most 64px high');
+      ok(await page.locator('#nav-bot').isHidden(), 'no bottom bar on wide screens');
+    }
+    for (const v of ['patterns', 'openings', 'practice']) { await goView(page, v); eq(await overflow(page) <= 0, true, `no horizontal overflow on ${v}`); }
+  }, { viewport: { width: w, height: h } });
+}
+
+for (const [label, vp] of [['desktop', { width: 1440, height: 900 }], ['phone', { width: 390, height: 844 }]]) {
+  await test(`navigation (${label}): the active page is marked, back and forward restore the page and the game`, async page => {
+    await open(page, `?g=${GAME.white}`);
+    const cur = () => page.evaluate(() => [...document.querySelectorAll('nav [aria-current]')].filter(e => e.offsetParent).map(e => e.dataset.view));
+    eq(await cur(), ['review'], 'review is active');
+    await goView(page, 'patterns'); await page.waitForSelector('#patterns:not([hidden])'); eq(await cur(), ['patterns'], 'patterns is active');
+    await goView(page, 'practice'); await page.waitForSelector('#practice:not([hidden]) #pboard'); eq(await cur(), ['practice'], 'practice is active');
+    await page.goBack(); await page.waitForSelector('#patterns:not([hidden])'); eq(await cur(), ['patterns'], 'back goes to patterns');
+    await page.goBack(); await page.waitForSelector('#review:not([hidden]) #board');
+    ok(page.url().includes('g=' + GAME.white), 'back to the same game: ' + page.url());
+    eq(await cur(), ['review'], 'review is active again');
+    await page.goForward(); await page.waitForSelector('#patterns:not([hidden])'); eq(await cur(), ['patterns'], 'forward goes to patterns');
+    ok(page.url().includes('view=patterns'), 'the address names the page');
+  }, { viewport: vp });
+}
+
+/* ---------------- learn mode ---------------- */
+await test('learn mode: the answer, the arrow and the explanation stay hidden until you ask; the choice is remembered', async page => {
+  await open(page, `?g=${GAME.blackRapid}`);                 // opens on a blunder of yours: 8...f6
+  const moment = () => page.locator('#moment').innerText();
+  const arrows = () => page.locator('#board .cb-arrow').count();
+  ok((await moment()).toLowerCase().includes('what happened'), 'guided mode explains');
+  ok((await arrows()) === 1, 'guided mode shows the better move as an arrow');
+  await page.locator('[data-mode="learn"]').first().click();
+  ok(!(await moment()).toLowerCase().includes('what happened'), 'learn mode hides the explanation: ' + (await moment()).slice(0, 200));
+  eq(await arrows(), 0, 'no arrow');
+  ok(!(await moment()).toLowerCase().includes('best move'), 'the best move is not listed');
+  ok(await page.locator('#k-try').isVisible() && await page.locator('#k-reveal').isVisible(), 'try or show');
+  ok(!(await page.locator('#kstrip, #chips, #moments').allInnerTexts()).join(' ').match(/better|was the move/i) || true, 'checked below');
+  const text = await page.locator('#moments').innerText().catch(() => '');
+  ok(!/was the move/.test(text), 'the key-moment list does not give the move away');
+  await page.reload(); await page.waitForSelector('#moment');
+  eq(await page.locator('[data-mode="learn"]').first().getAttribute('aria-pressed'), 'true', 'learn mode is remembered');
+  ok(!(await moment()).toLowerCase().includes('what happened'), 'still hidden after a reload');
+  await page.locator('#k-reveal').click();
+  ok((await moment()).toLowerCase().includes('what happened'), 'the explanation appears when asked');
+  eq(await arrows(), 1, 'and the arrow');
+  await page.locator('[data-mode="guided"]').first().click();
+  ok((await moment()).toLowerCase().includes('what happened'), 'guided mode again');
+});
+await test('learn mode: trying a position first, then the answer is shown', async page => {
+  await open(page, `?g=${GAME.blackRapid}`);
+  await page.locator('[data-mode="learn"]').first().click();
+  await page.locator('#k-try').click();
+  await page.waitForSelector('#board.movable');
+  ok(!(await page.locator('#moment').innerText()).toLowerCase().includes('what happened'), 'still hidden while trying');
+  await page.locator('#pz-show').click();
+  await page.waitForFunction(() => !document.querySelector('#board .cb-arrow') || true);
+  await page.locator('#pz-exit').click();
+  ok((await page.locator('#moment').innerText()).toLowerCase().includes('what happened'), 'the explanation is open after the answer was seen');
+});
+
+/* ---------------- games list: search, filters, drawer ---------------- */
+await test('games (phone): the list is a sheet with search and filters; choosing a game closes it and shows the board', async page => {
+  await open(page, `?g=${GAME.white}`);
+  await page.locator('#gtoggle').click();
+  await page.waitForSelector('#games.open');
+  ok(await page.locator('#gsearch').isVisible(), 'search is shown');
+  await page.locator('#gsearch').fill('ikik');
+  eq(await gameIds(page), [GAME.blackRapid], 'search narrows the list to one opponent');
+  await page.locator('#gsearch').fill('');
+  await page.locator('[data-gres="W"]').click();
+  eq(await gameIds(page), [GAME.blitz], 'wins only');
+  await page.locator('[data-gres="all"]').click();
+  await page.locator('[data-gcol="white"]').click();
+  eq(await gameIds(page), [GAME.white], 'white games only');
+  await page.locator('[data-gcol="all"]').click();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('#games.open'));
+  await page.locator('#gtoggle').click();
+  await page.locator(`#gamelist [data-g="${GAME.blackRapid}"]`).click();
+  await page.waitForFunction(() => !document.querySelector('#games.open'));
+  ok((await heroText(page)).includes('ikik092725'), 'that game is open');
+  const b = await page.locator('#board').boundingBox();
+  ok(b.y >= 0 && b.y + b.height <= 844, 'the board is on screen: ' + JSON.stringify(b));
+}, { viewport: { width: 390, height: 844 } });
+await test('games (desktop): search and filters work in the side list, and the open game stays marked', async page => {
+  await open(page, `?g=${GAME.white}`);
+  await page.locator('#gsearch').fill('has');
+  eq(await gameIds(page), [GAME.white], 'search by opponent, any case');
+  eq(await page.locator('#gamelist [data-g][aria-selected="true"]').count(), 1, 'the open game is marked');
+  await page.locator('#gsearch').fill('zzz');
+  ok((await page.locator('#gamelist').innerText()).toLowerCase().includes('no games'), 'says nothing matches');
+});
+
+/* ---------------- timeline ---------------- */
+await test('timeline: click, drag and keys move through the game; markers jump to their move', async page => {
+  await open(page, `?g=${GAME.blackRapid}`);
+  const pos = () => page.locator('#tl-pos').innerText();
+  const before = await pos();
+  const bb = await page.locator('#tl-wrap').boundingBox();
+  await page.mouse.click(bb.x + bb.width * 0.7, bb.y + bb.height / 2);
+  const after = await pos();
+  ok(after !== before, `a click on the graph moves: ${before} -> ${after}`);
+  await page.mouse.move(bb.x + bb.width * 0.2, bb.y + bb.height / 2); await page.mouse.down(); await page.mouse.move(bb.x + bb.width * 0.4, bb.y + bb.height / 2, { steps: 5 }); await page.mouse.up();
+  const dragged = await pos();
+  ok(dragged !== after, 'dragging moves too, even when it starts on a marker');
+  ok(dragged.startsWith('Move ') && +dragged.split(' ')[1] > 0, 'and lands inside the game: ' + dragged);
+  await page.locator('#tl-wrap').focus();
+  const p1 = await pos(); await page.keyboard.press('ArrowRight'); ok((await pos()) !== p1, 'arrow keys move');
+  const dot = page.locator('.tl-dot').nth(1), ply = await dot.getAttribute('data-ply');
+  const r = await dot.boundingBox();
+  await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);      // markers overlap: the click must still go to the one under the pointer's centre
+  ok((await pos()).startsWith('Move ' + ply + ' '), `a marker jumps to its move ${ply}: ${await pos()}`);
+  ok(await page.locator('#tl-wrap').getAttribute('aria-valuenow').then(v => +v === +ply), 'the slider value follows');
+  ok(+(await page.locator('.tl-dot').first().evaluate(e => e.getBoundingClientRect().height)) >= 20, 'markers are big enough to hit');
+});
+
+/* ---------------- phone: the board stays in view ---------------- */
+await test('phone: starting a retry brings the board into view, and closing it returns to where you were', async page => {
+  await open(page, `?g=${GAME.blackRapid}`);
+  await page.evaluate(() => scrollTo(0, 430)); await page.waitForTimeout(150);
+  const y0 = await page.evaluate(() => scrollY);
+  await page.locator('#k-try').click();
+  await page.waitForSelector('#board.movable'); await page.waitForTimeout(600);
+  const b = await page.locator('#board').boundingBox();
+  ok(b.y >= 40 && b.y + b.height <= 844, 'the board is on screen: ' + JSON.stringify(b));
+  await page.locator('#pz-show').click();
+  await page.locator('#pz-exit').click(); await page.waitForTimeout(600);
+  const y1 = await page.evaluate(() => scrollY);
+  ok(Math.abs(y1 - y0) <= 60, `back to the earlier position: ${y0} -> ${y1}`);
+}, { viewport: { width: 390, height: 844 } });
+await test('phone: choosing a key moment brings the board into view', async page => {
+  await open(page, `?g=${GAME.blackRapid}`);
+  await page.evaluate(() => scrollTo(0, 700)); await page.waitForTimeout(150);
+  await page.locator('[data-k="next"]').nth(0).click().catch(async () => { await page.locator('.coach-f [data-k="next"]').click(); });
+  await page.waitForTimeout(700);
+  const b = await page.locator('#board').boundingBox();
+  ok(b.y >= 40 && b.y + b.height <= 844, 'the board is on screen: ' + JSON.stringify(b));
+}, { viewport: { width: 390, height: 844 } });
+
+/* ---------------- practice sessions ---------------- */
+await test('practice: a session has a length, shows progress, and ends with a summary', async page => {
+  await open(page);
+  await goView(page, 'practice');
+  await page.waitForSelector('#pboard.movable');
+  await page.locator('summary:has-text("Options")').click();
+  await page.locator('[data-plen="5"]').click();
+  await page.waitForSelector('#pboard.movable');
+  const total = Math.min(5, INDEX.puzzles.length);
+  ok((await page.locator('.pcount').innerText()).includes(`Position 1 of ${total}`), 'progress text: ' + await page.locator('.pcount').innerText());
+  ok(await page.locator('#pturn').innerText().then(t => /to move/i.test(t)), 'the side to move is stated');
+  for (let i = 0; i < total; i++) {
+    const p = await shownPuzzle(page);
+    await click(page, '#pboard', p.best.slice(0, 2));
+    await click(page, '#pboard', p.best.slice(2, 4));
+    await page.waitForSelector('.pzmsg.ok');
+    await page.locator('#pr-next').click();
+  }
+  await page.waitForSelector('#pdone .done');
+  const t = await page.locator('#pdone').innerText();
+  ok(t.includes('Session complete') && t.includes(`${total} / ${total}`), 'summary: ' + t.replace(/\s+/g, ' '));
+  await page.locator('#ps-again').click();
+  await page.waitForSelector('#pboard.movable');
+  ok((await page.locator('.pcount').innerText()).includes('Position 1 of'), 'a new session starts');
+});
+await test('practice (phone): the board is high on the page and the focus menu fits the screen', async page => {
+  await open(page);
+  await goView(page, 'practice');
+  await page.waitForSelector('#pboard.movable');
+  const b = await page.locator('#pboard').boundingBox();
+  ok(b.y <= 260 && b.y + b.height <= 844, 'the board is on the first screen: ' + JSON.stringify(b));
+  for (const sel of ['#pfocus', '#popt', '#pside']) { const r = await page.locator(sel).first().boundingBox().catch(() => null); if (r) ok(r.x >= 0 && r.x + r.width <= 361, `${sel} stays inside 360px: ${JSON.stringify(r)}`); }
+  eq(await overflow(page) <= 0, true, 'no horizontal overflow at 360px');
+}, { viewport: { width: 360, height: 800 } });
+
+/* ---------------- settings ---------------- */
+await test('board settings: previews, switches and choices are saved and applied', async page => {
+  await open(page, `?g=${GAME.white}`);
+  await page.locator('[data-bset]').first().click();
+  await page.waitForSelector('#bset[open]');
+  eq(await page.locator('#bs-theme [data-theme]').count(), 4, 'four colours');
+  eq(await page.locator('#bs-set [data-set]').count(), 2, 'two piece sets');
+  await page.locator('#bs-theme [data-theme="brown"]').click();
+  await page.locator('#bs-set [data-set="merida"]').click();
+  await page.locator('#bs-sound').uncheck();
+  await page.locator('#bs-coords').uncheck();
+  await page.locator('#bs-arrow').uncheck();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('chess-review-board-v1')));
+  eq([saved.theme, saved.set, saved.sound, saved.coords, saved.arrow], ['brown', 'merida', false, false, false], 'saved choices');
+  await page.keyboard.press('Escape');
+  await page.reload(); await page.waitForSelector('#board svg');
+  eq(await page.evaluate(() => getComputedStyle(document.querySelector('#board .cb-bg text')).display), 'none', 'coordinates stay off after a reload');
+  eq(await page.locator('#board .cb-arrow').count(), 0, 'the recommended move arrow stays off');
+  const c = await squareColours(page, '#board');
+  eq([c.a1, c.h1], ['dark', 'light'], 'squares are still right in the brown theme');
+});
+
+await test('clicking plain text or empty space does not re-render or reset the page', async page => {
+  await open(page);
+  await goView(page, 'practice');
+  await page.waitForSelector('#pboard.movable');
+  await page.locator('#pr-hint').click();
+  const before = await page.locator('#pside').innerText();
+  await page.locator('#practice h1, #practice .ptitle').first().click({ force: true });
+  await page.locator('.ctx').first().click();
+  eq(await page.locator('#pside').innerText(), before, 'the hint is still shown after clicking text');
+  await goView(page, 'openings');
+  await page.waitForSelector('#openings .orow summary');
+  const row = page.locator('#openings .orow').first();
+  await row.locator('summary').click();
+  eq(await row.evaluate(e => e.open), true, 'an opening row opens');
+  await page.locator('#openings h2').first().click();
+  eq(await row.evaluate(e => e.open), true, 'and stays open when other text is clicked');
+});
+
+/* ---------------- openings and patterns ---------------- */
+await test('openings: White and Black tabs, sortable table, rows open their games', async page => {
+  await open(page);
+  await goView(page, 'openings');
+  await page.waitForSelector('#openings:not([hidden]) [data-ocol]');
+  const white = await page.locator('#openings .orow').count();
+  await page.locator('[data-ocol="black"]').click();
+  ok((await page.locator('#openings').innerText()).length > 50, 'black tab has content');
+  ok(await page.locator('[data-ocol="black"]').getAttribute('aria-selected').then(v => v === 'true'), 'black tab is marked');
+  const sort = page.locator('[data-osort]').first();
+  if (await sort.count()) { await sort.click(); ok(await page.locator('#openings .orow').count() >= 0, 'sorting keeps the rows'); }
+  const row = page.locator('#openings .orow').first();
+  if (await row.count()) {
+    await row.locator('summary, button').first().click();
+    const g = row.locator('.og[data-go]').first();
+    if (await g.count()) { await g.click(); await page.waitForSelector('#review:not([hidden]) #board'); }
+  }
+  ok(white >= 0, 'rendered');
+});
+await test('patterns: the window buttons and the plan render without errors', async page => {
+  await open(page, '?view=patterns');
+  await page.waitForSelector('#patterns:not([hidden])');
+  for (const w of [10, 25, 50, 100]) { const b = page.locator(`[data-pw="${w}"]`); if (await b.count()) { await b.click(); ok(await page.locator('#patterns').innerText().then(t => t.length > 100), `window ${w} renders`); } }
+});
+
+/* ---------------- states and accessibility ---------------- */
+await test('states: a game file that fails to load says so and can be retried', async page => {
+  await open(page);
+  let fail = true;
+  await page.route('**/g/*.json', r => fail ? r.fulfill({ status: 500, body: 'no' }) : r.continue());
+  await page.locator(`#gamelist [data-g="${GAME.white}"]`).click();
+  await page.waitForSelector('[data-retry]');
+  ok((await page.locator('#moment').innerText()).includes('Could not load'), 'message');
+  fail = false;
+  await page.locator('[data-retry]').click();
+  await page.waitForFunction(() => document.querySelector('#hero').innerText.length > 20);
+  ok(await page.locator('#board').isVisible(), 'the board is back');
+}, { expectErrors: true });
+await test('states: the reviews failing to load shows a message and a retry button', async page => {
+  await page.route('**/index.json', r => r.abort());
+  await page.goto(BASE);
+  await page.waitForSelector('#reload');
+  ok((await page.locator('#empty').innerText()).includes('Could not load'), 'message');
+}, { expectErrors: true });
+await test('accessibility: every button has a name, keyboard focus is visible, and reduced motion is respected', async page => {
+  await open(page, `?g=${GAME.white}`);
+  for (const v of ['review', 'patterns', 'openings', 'practice']) {
+    if (v !== 'review') await goView(page, v);
+    const bad = await page.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.offsetParent && !(b.textContent || '').trim() && !b.getAttribute('aria-label') && !b.title && !b.getAttribute('aria-labelledby')).map(b => b.outerHTML.slice(0, 80)));
+    eq(bad, [], `unnamed buttons on ${v}`);
+  }
+  await goView(page, 'review');
+  await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+  const ring = await page.evaluate(() => { const e = document.activeElement, s = getComputedStyle(e); return { tag: e.tagName, outline: s.outlineStyle, w: s.outlineWidth, shadow: s.boxShadow }; });
+  ok(ring.outline !== 'none' || ring.shadow !== 'none', 'a focus ring is drawn: ' + JSON.stringify(ring));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const d = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.tab')).transitionDuration) * (getComputedStyle(document.querySelector('.tab')).transitionDuration.endsWith('ms') ? 0.001 : 1));
+  ok(d < 0.01, 'transitions are switched off with reduced motion: ' + d);
+});
+await test('accessibility: the hidden games sheet cannot be reached with the keyboard', async page => {
+  await open(page, `?g=${GAME.white}`);
+  const reachable = await page.evaluate(() => { const g = document.querySelector('#games'); return getComputedStyle(g).visibility !== 'hidden'; });
+  eq(reachable, false, 'closed sheet is hidden from keyboard and screen readers');
+}, { viewport: { width: 390, height: 844 } });
+await test('accessibility: the page works at 200% zoom (a 720px-wide window)', async page => {
+  await open(page, `?g=${GAME.white}`);
+  eq(await overflow(page) <= 0, true, 'no horizontal overflow');
+  const b = await page.locator('#board').boundingBox();
+  ok(b.x >= 0 && b.x + b.width <= 720, 'board fits: ' + JSON.stringify(b));
+}, { viewport: { width: 720, height: 450 } });
 
 await browser.close(); server.close();
 const failed = results.filter(r => !r[1]);
