@@ -341,7 +341,7 @@ def analyse(before, ply, mover, mine):
                         how2 = f"{before.san(best)} opens a discovered attack on the {pname(pc)} on {t}"
                     else:
                         how2 = f"{before.san(best)} sets up a win of a {pname(pc)}"
-                    add("missed_win", f"Missed a chance to win a {pname(pc)}: {how2}, and the engine line takes it ({san_cap}) and ends {net_bl} points of material up.")
+                    add("missed_win", f"Missed a chance to win a {pname(pc)}: {how2}, and the engine line takes it ({san_cap}), a net gain of {net_bl} points of material.")
                 elif direct and abs(net_bl) < 2 and len(bl) > i + 1 and replay(before, bl[:i + 1]).is_capture(bl[i + 1]) \
                         and bl[i + 1].to_square == mv.to_square:
                     # an exchange, not a win: the capture is taken back at once

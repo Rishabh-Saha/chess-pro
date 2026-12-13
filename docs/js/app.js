@@ -114,7 +114,7 @@ document.addEventListener('click', e => {
   else if (t.id === 'ps-review') P.practiceAgain(true);
   else if (t.id === 'ps-again') P.practiceAgain(false);
   else if (t.id === 'b-start') R.go(0); else if (t.id === 'b-prev') R.go(S.ply - 1); else if (t.id === 'b-next') R.go(S.ply + 1); else if (t.id === 'b-end') R.go(1e9);
-  else if (t.id === 'b-flip') { S.flip = !S.flip; R.drawBoard({ anim: false, sound: false }); }
+  else if (t.id === 'b-flip') R.flip();
   else if (d.ply) R.go(+d.ply, { show: true });
 });
 $('practice').addEventListener('change', e => { if (e.target.id === 'pfocus') { P.setFocus(e.target.value); P.go(); } });
@@ -132,7 +132,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') { R.go(S.ply - 1); e.preventDefault(); } else if (e.key === 'ArrowRight') { R.go(S.ply + 1); e.preventDefault(); }
   else if (e.key === 'Home') { R.go(0); e.preventDefault(); } else if (e.key === 'End') { R.go(1e9); e.preventDefault(); }
   else if (e.key === 'n' || e.key === 'N') R.jump(1); else if (e.key === 'p' || e.key === 'P') R.jump(-1);
-  else if (e.key === 'f' || e.key === 'F') { S.flip = !S.flip; R.drawBoard({ anim: false, sound: false }); }
+  else if (e.key === 'f' || e.key === 'F') R.flip();
 });
 
 /* ---------- start ---------- */

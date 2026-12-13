@@ -639,6 +639,130 @@ await test('accessibility: the page works at 200% zoom (a 720px-wide window)', a
   ok(b.x >= 0 && b.x + b.width <= 720, 'board fits: ' + JSON.stringify(b));
 }, { viewport: { width: 720, height: 450 } });
 
+/* ================= follow-up review: regressions for the findings ================= */
+const gameJson = id => JSON.parse(fs.readFileSync(path.join(SITE, 'g', id + '.json'), 'utf8'));
+const plyNow = async page => +(await page.locator('#tl-pos').innerText()).match(/Move (\d+)/)[1];
+const answerShown = async page => (await page.locator('#moment').innerText()).toLowerCase().includes('what happened');
+
+/* finding 6: learn mode */
+await test('learn mode: starting a retry, or cancelling it without a move, does not give the answer away', async page => {
+  await open(page, `?g=${GAME.blackRapid}`);
+  await page.locator('[data-mode="learn"]').first().click();
+  await page.locator('[data-tab="moments"]').click();
+  const before = await page.locator('#moments').innerText();
+  await page.locator('#k-try').click();
+  await page.waitForSelector('#board.movable');
+  eq(await page.locator('#moments').innerText(), before, 'the key moments list stays the same while you are trying');
+  await page.locator('#pz-exit').click();
+  eq(await page.locator('#moments').innerText(), before, 'and after cancelling without a move');
+  ok(!(await answerShown(page)), 'the explanation is still hidden');
+  eq(await page.locator('#board .cb-arrow').count(), 0, 'no arrow');
+  ok(await page.locator('#k-reveal').isVisible(), 'the choice to try or to ask is still there');
+});
+await test('learn mode: a real attempt, or asking for the answer, unlocks it', async page => {
+  await open(page, `?g=${GAME.blackRapid}`);
+  await page.locator('[data-mode="learn"]').first().click();
+  const ply = await plyNow(page), g = gameJson(GAME.blackRapid), pl = g.plies[ply - 1];
+  const fen = ply > 1 ? g.plies[ply - 2].fen : new Chess().fen();
+  const wrong = new Chess(fen).moves({ verbose: true }).find(m => m.lan !== pl.best_uci && !(pl.alts || []).includes(m.lan) && !m.promotion);
+  await page.locator('#k-try').click();
+  await page.waitForSelector('#board.movable');
+  await click(page, '#board', wrong.from); await click(page, '#board', wrong.to);
+  await page.waitForSelector('.pzmsg.no');
+  await page.waitForTimeout(800);
+  ok(!(await answerShown(page)), 'still hidden while you are on the puzzle');
+  await page.locator('#pz-exit').click();
+  ok(await answerShown(page), 'after a wrong attempt, leaving the puzzle shows the explanation');
+  // and "Show answer" inside the retry does too
+  await page.goto(BASE + `?g=${GAME.blackRapid}`); await page.waitForSelector('#moment');
+  await page.locator('#k-try').click(); await page.waitForSelector('#board.movable');
+  await page.locator('#pz-show').click(); await page.locator('#pz-exit').click();
+  ok(await answerShown(page), 'Show answer unlocks it');
+});
+
+/* finding 7: a practice focus that does not exist under the new time control */
+await test('practice: a focus with no positions under the new time control falls back to All, not an empty queue', async page => {
+  await open(page);
+  await setTc(page, 'rapid');
+  await goView(page, 'practice');
+  await page.waitForSelector('#pboard.movable');
+  await page.locator('summary:has-text("Options")').click();
+  await page.locator('#pfocus').selectOption('tag:lost_material');
+  await page.waitForSelector('#pboard.movable');
+  eq(await page.locator('#pfocus').inputValue(), 'tag:lost_material', 'the habit is selected under Rapid');
+  await setTc(page, 'blitz');
+  await page.waitForSelector('#pboard.movable');
+  const blitz = INDEX.puzzles.filter(p => p.g === GAME.blitz).length;
+  ok((await page.locator('#pside .pstats').innerText()).replace(/\s+/g, ' ').includes(`New ${blitz}`), `all ${blitz} blitz positions are offered`);
+  eq(await page.locator('#pfocus').inputValue(), 'all', 'and the menu says All positions');
+  await setTc(page, 'rapid');
+  await page.waitForSelector('#pboard.movable');
+});
+
+/* finding 8: the move list follows the current move */
+await test('review: the moves panel scrolls to the current move', async page => {
+  await open(page, `?g=${GAME.blackRapid}`);
+  const n = gameJson(GAME.blackRapid).plies.length;
+  const inView = id => page.evaluate(id => { const el = document.getElementById(id), sc = el.closest('.pane'), a = el.getBoundingClientRect(), b = sc.getBoundingClientRect(); return a.top >= b.top - 1 && a.bottom <= b.bottom + 1; }, id);
+  ok(await page.evaluate(() => { const sc = document.querySelector('#pane-moves'); return sc.scrollHeight > sc.clientHeight; }), 'the game is long enough to need scrolling');
+  await page.keyboard.press('End');
+  await page.waitForTimeout(100);
+  ok(await inView('mv' + n), 'the last move is in view after End');
+  ok(await page.evaluate(() => document.querySelector('#pane-moves').scrollTop) > 0, 'the panel scrolled');
+  await gotoPly(page, 1);
+  ok(await inView('mv1'), 'the first move is in view again');
+  await gotoPly(page, 40);
+  ok(await inView('mv40'), 'move 40 is in view when stepping to it');
+  await page.locator('[data-tab="report"]').click();
+  await page.locator('[data-tab="moves"]').click();
+  ok(await inView('mv40'), 'and when coming back to the Moves tab');
+});
+
+/* finding 9: the turning point always has a marker */
+await test('timeline: the turning point has its marker whatever the grade filters are', async page => {
+  let checked = 0;
+  for (const s of INDEX.games) {
+    const f = (gameJson(s.id).verdict || {}).focus; if (!f) continue;
+    await open(page, `?g=${s.id}`);
+    await page.locator('[data-tab="moments"]').click();
+    while (await page.locator('[data-chip][aria-pressed="true"]').count()) await page.locator('[data-chip][aria-pressed="true"]').first().click();
+    eq(await page.locator('.tl-dot').count(), 1, `only the turning point is marked when every grade is off (${s.id.slice(0, 8)})`);
+    eq(await page.locator('.tl-dot.tp').getAttribute('data-ply'), String(f), 'it is the turning point');
+    ok((await page.locator('.tl-dot.tp').getAttribute('aria-label')).includes('turning point'), 'and says so');
+    checked++;
+  }
+  ok(checked >= 1, 'at least one fixture game has a turning point');
+});
+
+/* finding 10: the comparison says how many games it used */
+await test('patterns: the progress comparison names the number of earlier games it really used', async page => {
+  const games = Array.from({ length: 40 }, (_, i) => { const a = i < 25 ? 80 : 60; return { ...INDEX.games[i % INDEX.games.length], id: 'clone' + i, accuracy: { white: a, black: a } }; });
+  await page.route('**/index.json', r => r.fulfill({ json: { ...INDEX, games, puzzles: [] } }));
+  await page.goto(BASE + '?view=patterns');
+  await page.waitForSelector('.progress .stat .sd');
+  const labels = await page.locator('.progress .stat .sd').allInnerTexts();
+  ok(labels.some(t => /vs the 15 before/.test(t)), 'the latest 25 are compared with the 15 games before them: ' + labels.join(' | '));
+  ok(!labels.some(t => /vs the 25 before/.test(t)), 'it does not claim 25');
+}, { expectErrors: true });
+
+/* finding 11: flipping the board flips the player rows and clocks */
+await test('flip: player names and clocks follow the board (button and F key)', async page => {
+  await open(page, `?g=${GAME.blackRapid}`);              // you play Black, so Black starts at the bottom
+  const g = gameJson(GAME.blackRapid), txt = sel => page.locator(sel).innerText();
+  ok((await txt('#players-bot')).includes(g.black) && (await txt('#players-bot')).includes('You'), 'you are at the bottom');
+  ok((await txt('#players-top')).includes(g.white), 'your opponent is at the top');
+  const clock = async sel => (await page.locator(sel + ' .clk').count()) ? page.locator(sel + ' .clk').innerText() : null;
+  const [top0, bot0] = [await clock('#players-top'), await clock('#players-bot')];
+  await page.keyboard.press('f');
+  eq(await orient(page, '#board'), 'white', 'the board flipped');
+  ok((await txt('#players-top')).includes(g.black) && (await txt('#players-top')).includes('You'), 'you are now at the top');
+  ok((await txt('#players-bot')).includes(g.white), 'and your opponent at the bottom');
+  eq([await clock('#players-top'), await clock('#players-bot')], [bot0, top0], 'each clock stays with its player');
+  await page.locator('#b-flip').click();
+  eq(await orient(page, '#board'), 'black', 'the button flips it back');
+  ok((await txt('#players-bot')).includes('You'), 'you are at the bottom again');
+});
+
 await browser.close(); server.close();
 const failed = results.filter(r => !r[1]);
 console.log(`\n${results.length - failed.length} of ${results.length} browser tests passed`);

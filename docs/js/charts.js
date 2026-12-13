@@ -17,6 +17,7 @@ export function timeline() {
     return `<button type="button" class="tl-dot${tp ? ' tp' : ''}" data-ply="${k.i}" aria-label="${esc(label(k.p, k.i))}, ${esc(grade.n)}${tp ? ', the turning point' : ''}" style="left:${(k.i / n * 100).toFixed(2)}%;top:${(y(vals[k.i]) / TLH * 100).toFixed(1)}%;--gc:${CLS[k.p.cls] ? CLS[k.p.cls].c : grade.c}"><i aria-hidden="true">${esc(CLS[k.p.cls] ? CLS[k.p.cls].b : '')}</i></button>`;
   };
   const marked = g.plies.map((p, i) => ({ p, i: i + 1 })).filter(o => o.p.side === g.me && (S.filt.has(o.p.cls)));
+  if (focus && g.plies[focus - 1] && !marked.some(o => o.i === focus)) { marked.push({ p: g.plies[focus - 1], i: focus }); marked.sort((a, b) => a.i - b.i); }   // a best move or your opponent's mistake can be the turning point
   const step = n > 90 ? 20 : n > 40 ? 10 : 5; let t = '';
   for (let m = step; m * 2 <= n; m += step) t += `<span style="left:${(m * 2 / n * 100).toFixed(2)}%">${m}</span>`;
   const hi = Math.max(...vals), lo = Math.min(...vals);

@@ -22,6 +22,7 @@ const focusOk = (p, f) => {
 export function pqueue() {
   const st = pstore(), now = Date.now(), ids = new Set(S.list.map(s => s.id)), all = S.IDX.puzzles.filter(p => ids.has(p.g));
   if (PFOCUS === null) PFOCUS = all.filter(p => focusOk(p, 'signals')).length >= 5 ? 'signals' : 'all';
+  else if (PFOCUS !== 'all' && !all.some(p => focusOk(p, PFOCUS))) PFOCUS = 'all';   // e.g. a habit that only exists in Rapid, after switching to Blitz
   const ps = all.filter(p => focusOk(p, PFOCUS));
   return { st, ps, all, due: ps.filter(p => st[p.id] && st[p.id].due <= now).sort((a, b) => st[a.id].due - st[b.id].due), fresh: ps.filter(p => !st[p.id]) };
 }

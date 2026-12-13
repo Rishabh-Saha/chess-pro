@@ -50,7 +50,7 @@ function progress() {
   const tile = (label, f, fmt, better) => { const c = avg(vals(cur, f)), p = has ? avg(vals(prev, f)) : null; const d = c != null && p != null ? c - p : null;
     const good = d == null ? null : (better === 'up' ? d > 0 : d < 0), flat = d != null && Math.abs(d) < (better === 'up' ? 0.5 : 0.05);
     const series = roll(cur.slice().reverse().map(f), Math.max(3, Math.round(PW / 8)));
-    return `<div class="stat"><span class="sl">${label}</span><b>${c == null ? '–' : fmt(c)}</b><span class="sd ${flat || d == null ? '' : good ? 'good' : 'bad'}">${d == null ? `Latest ${PW} games` : flat ? 'No real change' : `${good ? '▲' : '▼'} ${fmt(Math.abs(d))} vs the ${PW} before`}</span>${spark(series, better === 'up' ? {} : { min: 0 })}</div>`; };
+    return `<div class="stat"><span class="sl">${label}</span><b>${c == null ? '–' : fmt(c)}</b><span class="sd ${flat || d == null ? '' : good ? 'good' : 'bad'}">${d == null ? `Latest ${PW} games` : flat ? 'No real change' : `${good ? '▲' : '▼'} ${fmt(Math.abs(d))} vs the ${prev.length} before`}</span>${spark(series, better === 'up' ? {} : { min: 0 })}</div>`; };
   const ph = k => avg(cur.map(g => g.acc_phase && g.acc_phase[k] && g.acc_phase[k][g.me]).filter(x => x != null));
   const byTc = ['rapid', 'blitz'].map(tc => { const gs = S.IDX.games.filter(s => s.time_class === tc), a = avg(vals(gs, acc)); const w = gs.filter(s => outcome(s) === 'W').length, d = gs.filter(s => outcome(s) === 'D').length;
     return gs.length ? `<tr><td>${cap(tc)}</td><td>${gs.length}</td><td>${pct(w + d / 2, gs.length)}%</td><td>${a == null ? '–' : a.toFixed(1) + '%'}</td></tr>` : ''; }).join('');

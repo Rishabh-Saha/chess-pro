@@ -39,12 +39,13 @@ export function drawBoard(opt) {
   ht.classList.toggle('on-light', whiteBig); ht.style.left = whiteBig ? '8px' : 'auto'; ht.style.right = whiteBig ? 'auto' : '8px';
 }
 export function players() {
-  const g = S.G, you = g.me, other = you === 'white' ? 'black' : 'white', b = base(g), sp = S.puz ? S.ply - 1 : S.ply;
+  const g = S.G, you = g.me, bottom = S.flip ? 'black' : 'white', top = bottom === 'white' ? 'black' : 'white', b = base(g), sp = S.puz ? S.ply - 1 : S.ply;
   const mk = s => { const nm = s === 'white' ? g.white : g.black, el = s === 'white' ? g.white_elo : g.black_elo, me = s === you, c = clockAt(g, s, sp);
     return `<div class="who"><span class="dot ${s === 'white' ? 'w' : 'b'}" aria-hidden="true"></span><b>${esc(nm)}</b>${me ? '<span class="you">You</span>' : ''}<span class="elo">${esc(el || '')}</span><span class="acc${me ? ' me' : ''}" title="Accuracy">${accOf(g, s)}%</span></div>
     ${c != null ? `<span class="clk${b && c < b * 0.1 ? ' low' : ''}" title="Clock">${fmtClock(c)}</span>` : ''}`; };
-  $('players-top').innerHTML = mk(other); $('players-bot').innerHTML = mk(you);
+  $('players-top').innerHTML = mk(top); $('players-bot').innerHTML = mk(bottom);   // whoever is at the bottom of the board, with their clock
 }
+export function flip() { S.flip = !S.flip; players(); drawBoard({ anim: false, sound: false }); }
 
 /* ---------- result header ---------- */
 export function hero() {
@@ -126,8 +127,11 @@ function puzzleCard(box) {
     <div class="row">${done ? `<button type="button" class="btn pri" id="pz-exit">See what you played</button>` : `<button type="button" class="btn" id="pz-hint">Hint</button><button type="button" class="btn" id="pz-show">Show answer</button><button type="button" class="btn ghost" id="pz-exit">Cancel</button>`}</div></div>`;
   $('kstrip').innerHTML = `<div class="ks-t"><b>Your turn</b><span>Find a better move for ${p.side === 'white' ? 'White' : 'Black'}</span></div>`;
 }
-export function startPuzzle() { S.prevY = scrollY; S.puz = { status: null, tries: 0, hint: null, view: null }; S.revealed.add(lockKey()); render(); showBoard(); }
-export function exitPuzzle() { S.puz = null; render(); if (mobile() && S.prevY != null) scrollTo({ top: S.prevY, behavior: reduced() ? 'auto' : 'smooth' }); S.prevY = null; }
+export function startPuzzle() { S.prevY = scrollY; S.puz = { status: null, tries: 0, hint: null, view: null }; render(); showBoard(); }   // starting is not trying: the answer stays hidden
+export function exitPuzzle() {
+  const z = S.puz;   // a real attempt (any move, or the answer asked for) unlocks the explanation; cancelling without a move does not
+  if (z && (z.tries > 0 || z.status === 'ok' || z.status === 'shown')) S.revealed.add(lockKey());
+  S.puz = null; render(); if (mobile() && S.prevY != null) scrollTo({ top: S.prevY, behavior: reduced() ? 'auto' : 'smooth' }); S.prevY = null; }
 export function reviewMove(f, t, drag, promo) {
   const puz = S.puz; if (!puz || !S.ChessJS || puz.busy) return; const p = S.G.plies[S.ply - 1], c = new S.ChessJS(fenAt(S.G, S.ply - 1));
   try { U.tryMove(c, f, t, promo); } catch (e) { return; }
@@ -142,6 +146,7 @@ export function setTab(t, focus) {
   document.querySelectorAll('[data-tab]').forEach(b => { const on = b.dataset.tab === t; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
   document.querySelectorAll('.pane').forEach(p => (p.hidden = p.id !== 'pane-' + t));
   if (t === 'report') timeChart();
+  if (t === 'moves') markCurrent();       // it may have changed while the tab was hidden
 }
 function chips() {
   const cnt = k => S.G.plies.filter(p => p.side === S.G.me && p.cls === k).length;
@@ -164,8 +169,11 @@ function moveList() {
 }
 function markCurrent() {
   document.querySelectorAll('.mv.cur').forEach(e => e.classList.remove('cur'));
-  const el = document.getElementById('mv' + S.ply); if (!el) return; el.classList.add('cur'); const box = $('moves');
-  if (box.scrollHeight > box.clientHeight) { const t = el.offsetTop - box.offsetTop; if (t < box.scrollTop || t > box.scrollTop + box.clientHeight - 40) box.scrollTop = t - 60; }
+  const el = document.getElementById('mv' + S.ply); if (!el) return; el.classList.add('cur');
+  const sc = el.closest('.pane');      // the panel scrolls on wide screens; on phones the page does, and the list is not moved
+  if (!sc || sc.scrollHeight <= sc.clientHeight) return;
+  const er = el.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+  if (er.top < sr.top + 4 || er.bottom > sr.bottom - 4) sc.scrollTop += (er.top - sr.top) - (sc.clientHeight - er.height) / 2;
 }
 function story() {
   const g = S.G, me = g.me, sg = me === 'white' ? 1 : -1, res = U.outcome(g), li = [], ap = g.acc_phase || {}, phs = PHASES.filter(k => ap[k]);

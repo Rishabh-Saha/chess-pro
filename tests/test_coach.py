@@ -186,5 +186,18 @@ class PhaseAccuracy(unittest.TestCase):
         self.assertEqual(g["accuracy"], stored["accuracy"], "overall accuracy must not change")
 
 
+class MaterialWording(unittest.TestCase):
+    """Review finding 5: a missed win reports what the engine line gains, never the material balance."""
+    def test_a_missed_win_reports_the_gain_not_the_balance(self):
+        path = os.path.join(os.path.dirname(__file__), "regress", "da219327-f6b6-11f1-9337-ac181801000f.json")
+        with open(path, encoding="utf-8") as f:
+            g = coach.annotate_game(json.load(f))
+        text = " ".join(g["plies"][34]["coach"]["notes"])      # 18.Qf6+ (ply 35): White starts 7 points behind and the line gains 4
+        self.assertIn("a net gain of 4 points of material", text)
+        self.assertNotIn("material up", text)
+        every = [n for p in g["plies"] for n in (p.get("coach") or {}).get("notes", [])]
+        self.assertEqual([n for n in every if "points of material up" in n], [], "no note calls a gain the final balance")
+
+
 if __name__ == "__main__":
     unittest.main()

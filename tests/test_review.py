@@ -331,6 +331,108 @@ class UpgradeAlts(unittest.TestCase):
         self.assertEqual(len(game["plies"][2]["alts"]), 2, "the two moves within 5 win-chance points of the best")
         self.assertEqual(game["alts_for"], "black")
 
+    def engine(self):
+        import chess.engine
+
+        class Eng:
+            def analyse(self, board, limit, multipv=1):
+                moves = list(board.legal_moves)[:3]
+                cps = [100, 90, -300]
+                return [dict(pv=[m], score=chess.engine.PovScore(chess.engine.Cp(c), board.turn)) for m, c in zip(moves, cps)][:multipv]
+        return Eng()
+
+    def after_e4(self):
+        after = chess.Board()
+        after.push(chess.Move.from_uci("e2e4"))
+        return after
+
+    def game_with(self, after, **ply):
+        return dict(me="black", alts_for="white", plies=[dict(side="white", loss=0, fen=after.fen(), uci="e2e4"),
+                                                         dict(side="black", loss=12.0, fen=after.fen(), uci="a7a6", **ply)])
+
+    def test_the_second_best_evaluation_is_saved_from_whites_view(self):
+        after = self.after_e4()                     # black to move: the engine's lines are scored for black
+        game = self.game_with(after, best_uci=list(after.legal_moves)[0].uci())
+        review.upgrade_alts(self.engine(), game)
+        self.assertEqual(game["plies"][1]["e2"], -90, "second-best line: +90 for black is -90 from White's view (coach.puzzles needs it)")
+        self.assertNotIn("e2", game["plies"][0], "only the new player's mistakes are touched")
+
+    def test_the_move_the_page_shows_as_best_is_always_an_accepted_answer(self):
+        after = self.after_e4()
+        third = list(after.legal_moves)[2].uci()    # the engine now ranks this one far below the others
+        game = self.game_with(after, best_uci=third)
+        review.upgrade_alts(self.engine(), game)
+        ply = game["plies"][1]
+        self.assertEqual(ply["alts"][0], third)
+        self.assertEqual(ply["e2"], -100, "the best alternative to the displayed best move is the engine's top line")
+
+    def test_a_single_line_leaves_no_stale_second_best(self):
+        import chess.engine
+        after = self.after_e4()
+        game = self.game_with(after, e2=55, best_uci=list(after.legal_moves)[0].uci())   # the only line is the best move itself
+
+        class One:
+            def analyse(self, board, limit, multipv=1):
+                return [dict(pv=[list(board.legal_moves)[0]], score=chess.engine.PovScore(chess.engine.Cp(10), board.turn))]
+        review.upgrade_alts(One(), game)
+        self.assertNotIn("e2", game["plies"][1])
+
+
+class ImportMark(Patched):
+    """Review finding 1: the mark that protects an imported game from automatic retention must survive refreshes."""
+    LINK = "https://www.chess.com/game/live/50"
+
+    def source(self, gid):
+        return json.loads(self.text(gid)).get("source")
+
+    def refresh(self, *ids):
+        self.fetched = [(pgn(link=f"https://www.chess.com/game/live/{i}"), "rapid", None) for i in ids]
+        return self.run_main("--max-games", str(len(ids)))
+
+    def test_an_automatic_refresh_keeps_the_mark_and_the_game_survives_retention(self):
+        self.run_main("--pgn", self.pgn_file(pgn(link=self.LINK)))
+        self.assertEqual(self.source("50"), "import")
+        self.refresh(50)                       # the same game comes back from Chess.com
+        self.assertEqual(self.source("50"), "import", "a refresh must not remove the import mark")
+        self.refresh(51, 52)                   # now game 50 is outside the latest games
+        self.assertIn("50", self.files(), "an imported game is never pruned")
+        self.refresh(51, 52)
+        self.assertIn("50", self.files())
+
+    def test_importing_a_game_that_is_already_saved_marks_it(self):
+        self.refresh(50)
+        self.assertIsNone(self.source("50"), "a game fetched from Chess.com is not an import")
+        self.run_main("--pgn", self.pgn_file(pgn(link=self.LINK)))
+        self.assertEqual(self.source("50"), "import")
+        self.refresh(51, 52)
+        self.assertIn("50", self.files())
+
+    def test_chesscom_games_are_still_pruned(self):
+        self.refresh(50)
+        self.refresh(51, 52)
+        self.assertEqual(self.files(), ["51", "52"])
+
+
+class SwitchedPlayer(Patched):
+    """Review finding 3: a saved review made for the other player is redone for this one, on disk and in the index."""
+    OPP = "SomeOpponent"
+
+    def test_a_stored_game_picked_up_from_disk_is_annotated_and_saved_for_the_new_player(self):
+        import coach
+        self.run_main("--pgn", self.pgn_file(pgn(link="https://www.chess.com/game/live/60")))      # reviewed for ME (white)
+        before = json.loads(self.text("60"))
+        self.assertEqual(before["me"], "white")
+        # a different game is imported as the opponent, so game 60 is not run again: it is only read back from disk
+        self.run_main("--pgn", self.pgn_file(pgn(link="https://www.chess.com/game/live/61")), user=self.OPP)
+        after = json.loads(self.text("60"))
+        want = json.loads(review.dump(coach.annotate_game({**copy.deepcopy(before), "me": "black", "user": self.OPP})))
+        self.assertEqual(after, want, "the saved review is annotated from the new player's side")
+        self.assertNotEqual([p.get("coach") for p in before["plies"]], [p.get("coach") for p in after["plies"]],
+                            "the coaching differs between the two sides, so this test would notice a stale one")
+        entry = [g for g in self.index()["games"] if g["id"] == "60"][0]
+        self.assertEqual(entry, json.loads(json.dumps(coach.summarize(want))), "the index shows the same perspective")
+        self.assertEqual(entry["me"], "black")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,9 +11,25 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 sys.path.insert(0, ROOT)
 import coach, signals
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import siteguard
+MARK = siteguard.MARK
+
+
+def prepare(out):
+    """Make OUT_DIR ready, deleting only what an earlier run of this script built (see siteguard.refusal)."""
+    why = siteguard.refusal(out, ROOT)
+    if why:
+        sys.exit(f"refusing {out}: {why}")
+    real = os.path.realpath(out)
+    if os.path.isdir(real) and os.listdir(real):
+        shutil.rmtree(real)   # it has the MARK: an earlier build of this script
+    os.makedirs(os.path.join(real, "g"))
+    open(os.path.join(real, MARK), "w").close()
+
+
 out = sys.argv[1]
-shutil.rmtree(out, ignore_errors=True)
-os.makedirs(os.path.join(out, "g"))
+prepare(out)
 for name in ("index.html", "board.js"):
     shutil.copy(os.path.join(ROOT, "docs", name), out)
 for name in ("vendor", "pieces", "css", "js"):

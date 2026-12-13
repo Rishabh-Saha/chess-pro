@@ -314,6 +314,15 @@ def upgrade_alts(engine, game):
         infos = as_list(engine.analyse(board, deep, multipv=3))
         best_cp = sc(infos[0]["score"], board.turn)
         p["alts"] = [i["pv"][0].uci() for i in infos if i.get("pv") and win_pct(best_cp) - win_pct(sc(i["score"], board.turn)) < 5]
+        shown = p.get("best_uci")  # the move the page names as best must be an accepted answer
+        if shown and shown not in p["alts"]:
+            p["alts"].insert(0, shown)
+        # the best alternative to that move, for "only move" and puzzle selection (coach.puzzles needs it); White's view
+        others = [i for i in infos if i.get("pv") and i["pv"][0].uci() != (shown or infos[0]["pv"][0].uci())]
+        if others:
+            p["e2"] = sc(others[0]["score"], board.turn) * (1 if board.turn == chess.WHITE else -1)
+        else:
+            p.pop("e2", None)
         n += 1
     game["alts_for"] = game["me"]
     return n
@@ -348,7 +357,8 @@ def open_engine(threads):
 def stored_games(gdir, user):
     """The user's reviews on disk, newest first, each seen from the user's side. Games the user did not play stay on
     disk but are left out. A review made for the other player gets `me` switched (its top-three alternatives are
-    brought up to date by upgrade_alts on the next engine run)."""
+    brought up to date by upgrade_alts on the next engine run). Such a review is annotated again for the new player and
+    saved, so no saved game or index entry keeps the previous player's verdict and coaching."""
     out = []
     for f in glob.glob(os.path.join(gdir, "*.json")):
         try:
@@ -363,6 +373,9 @@ def stored_games(gdir, user):
         if game.get("me") != me:
             game.setdefault("alts_for", game.get("me"))
             game["me"] = me
+            game["user"] = user
+            game = coach.annotate_game(game)  # verdict, notes, opening comment and statistics from this player's side
+            write_if_changed(f, dump(game))
         out.append(game)
     return sorted(out, key=lambda g: g.get("date") or "", reverse=True)
 
@@ -452,9 +465,10 @@ def main(argv=None):
                 print(f"switched {gid} to {a.user}: {n} positions re-checked", file=sys.stderr, flush=True)
             game["user"] = a.user
             game["id"] = gid
-            if a.pgn:  # imported games stay until you remove them; automatic retention only prunes Chess.com games
-                if not old or old.get("source") == "import":
-                    game["source"] = "import"
+            if a.pgn or (old and old.get("source") == "import"):
+                # imported games stay until you remove them: importing a game (even one that is already saved) marks it,
+                # and an automatic refresh that meets the game again keeps the mark. Only Chess.com games are pruned.
+                game["source"] = "import"
             else:
                 game.pop("source", None)
             game["rating_diff"] = rd
