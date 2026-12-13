@@ -44,6 +44,11 @@
 .cb-p.drag{transition:none;z-index:5;transform-origin:center;filter:drop-shadow(0 6px 8px rgba(0,0,0,.35))}
 .cb.movable .cb-pc{cursor:pointer}
 .cb-ov{pointer-events:none}
+.cb-promo{z-index:20;background:rgba(0,0,0,.5)}
+.cb-promo button{position:absolute;width:12.5%;height:12.5%;padding:0;border:0;border-radius:50%;cursor:pointer;
+  background:#f4f1e6 center/86% no-repeat;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+.cb-promo button:hover,.cb-promo button:focus-visible{background-color:#fff;outline:3px solid #f2b233}
+.cb-promo .x{position:absolute;inset:0;width:100%;height:100%;border-radius:0;background:none;box-shadow:none;opacity:0;z-index:-1}
 ${Object.keys(SETS).map(s => PIECES.map(p => `[data-pieces="${s}"] .cb-p.${p}{background-image:url(pieces/${s}/${p}.svg)}`).join('\n')).join('\n')}
 `;
   document.head.appendChild(css);
@@ -96,6 +101,7 @@ ${Object.keys(SETS).map(s => PIECES.map(p => `[data-pieces="${s}"] .cb-p.${p}{ba
       this.el = el; this.o = opts || {};
       this.s = { fen: '8/8/8/8/8/8/8/8 w - - 0 1', orient: 'white', last: null, check: false, dests: null, color: null, arrows: [], marks: [], hint: null, badge: null };
       this.cur = new Map(); this.els = new Map(); this.sel = null; this.user = []; this.drag = null; this.hover = null;
+      el.chessBoard = this;  // lets the browser tests look inside
       el.classList.add('cb'); el.classList.toggle('nocoords', !prefs.coords);
       el.innerHTML = '<svg class="cb-bg" viewBox="0 0 800 800" aria-hidden="true"></svg><div class="cb-hl"></div><div class="cb-pc"></div><svg class="cb-ov" viewBox="0 0 800 800" aria-hidden="true"></svg>';
       [this.bg, this.hl, this.pc, this.ov] = el.children;
@@ -117,7 +123,7 @@ ${Object.keys(SETS).map(s => PIECES.map(p => `[data-pieces="${s}"] .cb-p.${p}{ba
       let h = '';
       for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
         const sq = this.s.orient === 'white' ? FILES[c] + (8 - r) : FILES[7 - c] + (r + 1);
-        const light = (sq.charCodeAt(0) - 97 + +sq[1]) % 2 === 1;
+        const light = (sq.charCodeAt(0) - 97 + +sq[1]) % 2 === 0;  // a1 (0 + 1) is dark, h1 (7 + 1) is light
         h += `<rect class="${light ? 'l' : 'd'}" x="${c * 100}" y="${r * 100}" width="100" height="100"/>`;
         if (c === 0) h += `<text class="${light ? 'tl' : 'td'}" x="6" y="${r * 100 + 24}">${sq[1]}</text>`;
         if (r === 7) h += `<text class="${light ? 'tl' : 'td'}" x="${c * 100 + 94}" y="793" text-anchor="end">${sq[0]}</text>`;
@@ -128,7 +134,8 @@ ${Object.keys(SETS).map(s => PIECES.map(p => `[data-pieces="${s}"] .cb-p.${p}{ba
       opt = opt || {};
       const fenCh = s.fen && s.fen !== this.s.fen, orCh = s.orient && s.orient !== this.s.orient;
       Object.assign(this.s, s);
-      if (fenCh || orCh) { this.sel = null; this.user = []; }
+      this.el.dataset.fen = this.s.fen;
+      if (fenCh || orCh) { this.sel = null; this.user = []; this.closePicker(); }
       if (orCh) { this.drawBg(); this.pc.innerHTML = ''; this.els = new Map(); this.cur = new Map(); }
       if (fenCh || orCh) this.drawPieces(opt.anim !== false && !orCh, opt.sound !== false);
       this.el.classList.toggle('movable', !!this.s.dests);
@@ -199,6 +206,36 @@ ${Object.keys(SETS).map(s => PIECES.map(p => `[data-pieces="${s}"] .cb-p.${p}{ba
       }
       this.ov.innerHTML = h;
     }
+    isPromotion(f, t) {
+      const p = this.cur.get(f);
+      return !!p && p[1] === 'P' && t[1] === (p[0] === 'w' ? '8' : '1');
+    }
+    /* A move: onMove(from, to, dragged, promotion). A pawn reaching the last rank first asks which piece it becomes. */
+    attempt(f, t, dragged) {
+      if (this.isPromotion(f, t)) this.choosePromotion(f, t, dragged);
+      else this.o.onMove && this.o.onMove(f, t, dragged);
+    }
+    closePicker() { if (this.picker) { this.picker.remove(); this.picker = null; } }
+    choosePromotion(f, t, dragged) {
+      this.closePicker();
+      const color = this.cur.get(f)[0], [c, r] = this.cr(t), dir = r === 0 ? 1 : -1;
+      const wrap = document.createElement('div');
+      wrap.className = 'cb-promo'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-label', 'Promote the pawn to');
+      const names = { q: 'queen', r: 'rook', b: 'bishop', n: 'knight' };
+      let h = '<button type="button" class="x" tabindex="-1" aria-label="Cancel" data-promo=""></button>';
+      ['q', 'n', 'r', 'b'].forEach((k, i) => {
+        h += `<button type="button" data-promo="${k}" aria-label="${names[k]}" style="left:${c * 12.5}%;top:${(r + dir * i) * 12.5}%;` +
+          `background-image:url(pieces/${prefs.set}/${color}${k.toUpperCase()}.svg)"></button>`;
+      });
+      wrap.innerHTML = h;
+      const done = k => { this.closePicker(); if (k) this.o.onMove && this.o.onMove(f, t, dragged, k); };
+      wrap.addEventListener('pointerdown', e => e.stopPropagation());
+      wrap.addEventListener('pointerup', e => e.stopPropagation());
+      wrap.addEventListener('click', e => { const b = e.target.closest('button'); if (b) done(b.dataset.promo); });
+      wrap.addEventListener('keydown', e => { if (e.key === 'Escape') done(''); });
+      this.el.appendChild(wrap); this.picker = wrap;
+      const first = wrap.querySelector('[data-promo="q"]'); if (first) first.focus();
+    }
     canMove(f, t) { return !!(this.s.dests && (this.s.dests.get(f) || []).includes(t)); }
     down(e) {
       const sq = this.sqAt(e);
@@ -207,7 +244,7 @@ ${Object.keys(SETS).map(s => PIECES.map(p => `[data-pieces="${s}"] .cb-p.${p}{ba
       if (this.user.length) { this.user = []; this.drawOv(); }
       if (this.o.onSquare && !this.s.dests) { this.o.onSquare(sq); return; }
       if (!this.s.dests) return;
-      if (this.sel && this.sel !== sq && this.canMove(this.sel, sq)) { const f = this.sel; this.sel = null; this.drawHl(); this.o.onMove && this.o.onMove(f, sq); return; }
+      if (this.sel && this.sel !== sq && this.canMove(this.sel, sq)) { const f = this.sel; this.sel = null; this.drawHl(); this.attempt(f, sq, false); return; }
       const p = this.cur.get(sq);
       if (p && p[0] === this.s.color && this.s.dests.has(sq)) {
         const again = this.sel === sq;
@@ -244,8 +281,9 @@ ${Object.keys(SETS).map(s => PIECES.map(p => `[data-pieces="${s}"] .cb-p.${p}{ba
         d.el.classList.remove('drag');
         const t = this.sqAt(e);
         if (t && t !== d.sq && this.canMove(d.sq, t)) {
+          if (this.isPromotion(d.sq, t)) { d.el.style.transform = this.tr(d.sq); this.sel = null; this.drawHl(); this.attempt(d.sq, t, true); return; }
           d.el.style.transition = 'none'; d.el.style.transform = this.tr(t); void d.el.offsetWidth; d.el.style.transition = '';
-          this.sel = null; this.drawHl(); this.o.onMove && this.o.onMove(d.sq, t, true); return;
+          this.sel = null; this.drawHl(); this.attempt(d.sq, t, true); return;
         }
         d.el.style.transform = this.tr(d.sq);
         this.drawHl();

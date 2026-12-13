@@ -346,6 +346,9 @@ table.sigt td:not(:first-child){white-space:nowrap}
 .pl .clk{font:600 15px var(--mono);background:#0d1013;border:1px solid var(--line);border-radius:7px;padding:2px 8px;margin-left:10px}
 .pl .clk.low{color:var(--blunder);border-color:var(--blunder)}
 .loading{opacity:.55;pointer-events:none}
+main.app.empty>:not(.games):not(.gtoggle):not(.emptyst){display:none}
+.emptyst{align-self:start}
+.emptyst p{margin:0;color:var(--text2)}
 .diffhead{margin:16px 0 0;color:var(--muted);font-size:13px}
 .theory{margin-top:14px;padding:10px 12px;border-radius:10px;background:var(--panel2);font-size:14px;color:var(--text2)}
 .theory b{color:var(--text)}
@@ -423,6 +426,7 @@ table.ph button.lnk{background:none;border:0;padding:0;color:var(--accent);text-
     <div id="gamelist" class="glist" role="listbox" aria-label="Recent games"></div>
   </section>
 
+  <div class="card pad emptyst" id="empty" role="status" hidden></div>
   <section class="hero card" id="hero" aria-label="Game summary"></section>
   <section class="center" aria-label="Board">
     <div class="b-board">
@@ -526,7 +530,7 @@ function plyLabel(i,san){ return Math.ceil(i/2)+(i%2===1?'.':'…')+' '+san; }
 function label(p,i){ return plyLabel(i,p.san); }
 function fmtLine(sans,from){ from=from||1; return sans.map((s,k)=>{ const i=from+k; return (i%2===1?Math.ceil(i/2)+'.':(k===0?Math.ceil(i/2)+'…':''))+s; }).join(' '); }
 function evBefore(g,i){ return i===1?g.start_eval:g.plies[i-2].eval; }
-function keys(){ return G.plies.map((p,i)=>({p,i:i+1})).filter(o=>o.p.side===G.me&&filt.has(o.p.cls)); }
+function keys(){ return !G?[]:G.plies.map((p,i)=>({p,i:i+1})).filter(o=>o.p.side===G.me&&filt.has(o.p.cls)); }
 function accOf(s,side){ const a=s.accuracy&&s.accuracy[side]; return a==null?'–':a.toFixed? a.toFixed(1):a; }
 function fmtClock(s){ if(s==null) return ''; s=Math.max(0,s); const h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=Math.floor(s%60); return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')+(s<20?'.'+Math.floor(s*10%10):''); }
 function base(g){ const b=parseInt((g.time_control||'').split('+')[0]); return isNaN(b)?null:b; }
@@ -610,14 +614,16 @@ function momentCard(){
   box.style.borderTopColor=color; box.innerHTML=body;
 }
 
-function accepted(p){ return (p.alts&&p.alts.length?p.alts:[p.best_uci]).map(u=>u.slice(0,4)); }
+function accepted(p){ return p.alts&&p.alts.length?p.alts:[p.best_uci]; }  // full UCI, so a promotion piece has to match too
+const moveUci=(f,t,promo)=>f+t+(promo||'');
+const tryMove=(c,f,t,promo)=>{ const m={from:f,to:t}; if(promo) m.promotion=promo; return c.move(m); };
 function puzzleCard(box){
   const g=G, p=g.plies[ply-1], n=g.plies.length, fen=fenAt(g,ply-1);
   let msg='';
-  if(puz.status==='ok'){ const top=puz.uci===p.best_uci.slice(0,4);
+  if(puz.status==='ok'){ const top=puz.uci===p.best_uci;
     msg=`<div class="pzmsg ok"><b>${top?`That's the engine's top move: ${esc(p.best)}.`:`Good: ${esc(uciSan(fen,puz.uci))} is within 5 win-chance points of the engine's top move, ${esc(p.best)}.`}</b> ${p.coach&&p.coach.notes&&p.coach.notes[0]?'About the move you played: '+esc(p.coach.notes[0]):''}</div>`; }
   else if(puz.status==='no') msg=`<div class="pzmsg no">Not one of the good moves${puz.tries>=2?'. Stuck? Try the hint.':'. Try another move.'} Only the engine's top three moves were checked.</div>`;
-  else if(puz.status==='shown') msg=`<div class="pzmsg">The engine's top move was <b>${esc(p.best)}</b> (${esc(p.pv.join(' '))}).${accepted(p).length>1?` Also fine: ${accepted(p).filter(u=>u!==p.best_uci.slice(0,4)).map(u=>esc(uciSan(fen,u))).join(', ')}.`:''}</div>`;
+  else if(puz.status==='shown') msg=`<div class="pzmsg">The engine's top move was <b>${esc(p.best)}</b> (${esc(p.pv.join(' '))}).${accepted(p).length>1?` Also fine: ${accepted(p).filter(u=>u!==p.best_uci).map(u=>esc(uciSan(fen,u))).join(', ')}.`:''}</div>`;
   const done=puz.status==='ok'||puz.status==='shown';
   box.style.borderTopColor='var(--accent)';
   box.innerHTML=`<div class="mtop"><span>Find the better move</span><span>Move ${ply} of ${n}</span></div>
@@ -626,11 +632,12 @@ function puzzleCard(box){
   <div class="pz">${done?`<button type="button" class="pri" id="pz-exit">See what you played</button>`:`<button type="button" id="pz-hint">Hint</button><button type="button" id="pz-show">Show answer</button><button type="button" id="pz-exit">Cancel</button>`}</div>`;
 }
 function startPuzzle(){ puz={status:null,tries:0,hint:null,view:null}; render(); }
-function reviewMove(f,t){
+function reviewMove(f,t,drag,promo){
   if(!puz||!ChessJS||puz.busy) return; const p=G.plies[ply-1], c=new ChessJS(fenAt(G,ply-1));
-  try{ c.move({from:f,to:t,promotion:'q'}); }catch(e){ return; }
+  try{ tryMove(c,f,t,promo); }catch(e){ return; }
+  const uci=moveUci(f,t,promo);
   puz.view={fen:c.fen(),last:[f,t],check:c.inCheck()}; puz.hint=null;
-  if(accepted(p).includes(f+t)){ puz.status='ok'; puz.uci=f+t; render(); }
+  if(accepted(p).includes(uci)){ puz.status='ok'; puz.uci=uci; render(); }
   else { puz.status='no'; puz.tries++; puz.busy=true; render(); setTimeout(()=>{ if(puz&&puz.busy){ puz.view=null; puz.busy=false; drawBoard(); } },650); }
 }
 function pieceIsMine(at,sq,white){ return at[sq]&&((at[sq]===at[sq].toUpperCase())===white); }
@@ -770,8 +777,15 @@ function tileJump(k){
   if(window.innerWidth<=1180) $('moment').scrollIntoView({behavior:'smooth',block:'start'});
 }
 function render(){ drawBoard(); players(); momentCard(); markCurrent(); cursor(); moments(); if(!$('timecard').hidden) timeChart(); }
+/* no game is selected (none match the time control, or none are reviewed yet): empty board, empty summary */
+function showEmpty(){
+  gid=null; G=null; puz=null; ply=0; const app=document.querySelector('main.app');
+  app.classList.remove('loading'); app.classList.add('empty'); gameList(); $('gtoggle').innerHTML='';
+  ['hero','moment','story','moments','quality','players-top','players-bot'].forEach(k=>{ const el=$(k); if(el) el.innerHTML=''; });
+  $('empty').hidden=false; $('empty').innerHTML=`<p>${tcf==='all'?'No games reviewed yet.':`No ${tcf} games reviewed yet.`} Pick another time control above.</p>`;
+}
 async function selectGame(id,at){
-  gid=id; const app=document.querySelector('main.app'); app.classList.add('loading'); gameList();
+  gid=id; const app=document.querySelector('main.app'); app.classList.add('loading'); app.classList.remove('empty'); $('empty').hidden=true; gameList();
   let g=cache.get(id);
   if(!g){ try{ g=await fetch('g/'+encodeURIComponent(id)+'.json').then(r=>{ if(!r.ok) throw 0; return r.json(); }); cache.set(id,g); }
     catch(e){ app.classList.remove('loading'); $('moment').innerHTML='<p class="mtext" style="padding:0 4px">Could not load this game. Reload the page.</p>'; return; } }
@@ -812,7 +826,7 @@ function signalsSection(){
   const st=SIG.status;
   if(st&&st.state&&st.state!=='ok'){  // not enough data yet, or the model could not run: say so instead of showing empty tables
     const prog=st.state==='insufficient'?`<p class="note" id="sigprog">Games: ${st.games} of ${st.need_games} needed · Moves in undecided positions: ${st.moves} of ${st.need_moves} needed</p>`:'';
-    return `<section class="card pad sigs" aria-label="Your danger signals"><h2 class="h">Your danger signals</h2><p class="lead2" id="sigmsg">${esc(st.message||'Not available yet.')}</p>${prog}</section>`;
+    return `<section class="card pad sigs" aria-label="Your danger signals"><h2 class="h">Your danger signals</h2><p class="note allnote" id="allnote">These figures always use all of your reviewed rapid and blitz games, whichever time control is selected above.</p><p class="lead2" id="sigmsg">${esc(st.message||'Not available yet.')}</p>${prog}</section>`;
   }
   const all=Object.entries(SIG.signals), by=v=>all.filter(([k,x])=>x.verdict===v).sort((a,b)=>Math.abs(Math.log(b[1].ratio))-Math.abs(Math.log(a[1].ratio)));
   const danger=by('danger'), maybe=by('maybe'), steady=by('steady'), none=all.filter(([k,x])=>x.verdict==='none'||x.verdict==='too_few');
@@ -824,6 +838,7 @@ function signalsSection(){
     ${track.map(([k])=>`<tr><td>${esc(sigL(k)[0])}</td>${monthCells(k).map(c=>`<td title="${c.n} moves">${c.t}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <div class="note">Each signal cell is the mistakes made with it that month against the number expected without it (1.0× means no extra risk). Shown from 30 moves. Months stay here after their games roll out of the latest 200.</div></div>`:'';
   return `<section class="card pad sigs" aria-label="Your danger signals"><h2 class="h">Your danger signals</h2>
+  <p class="note allnote" id="allnote">These figures always use all of your reviewed rapid and blitz games, whichever time control is selected above.</p>
   <p class="lead2">A model trained on your ${SIG.totals.moves.toLocaleString()} moves in positions that were still undecided (within ±${SIG.undecided/100}) predicts when you make mistakes. It compares each move with similar positions: the same winning chances, number of legal moves, phase, check and time control. So these are situations that made <i>you</i> more error-prone, not just hard positions. All your rapid and blitz games, whichever filter is on.</p>
   ${danger.length?`<div class="sgrid">${danger.map(([k,v])=>sigCard(k,v)).join('')}</div>`:`<p class="none">No clear signal yet: nothing raised your mistake chance by ${xfmt(SIG.clear)} or more with enough certainty.</p>`}
   <div class="prow" style="margin:0">
@@ -946,7 +961,7 @@ function practiceCard(q){
     pracDone(`<div class="card pad"><p style="margin:0">${q.ps.length?`All done for now. The next position is due ${next?new Date(next).toLocaleString():'later'}.`:'No practice positions for these games yet.'}</p></div>`); return; }
   const p=PZ.p, white=p.fen.split(' ')[1]==='w', s=summary(p.g);
   let msg='';
-  if(PZ.status==='ok'){ const top=PZ.uci===p.best.slice(0,4); msg=`<div class="pzmsg ok"><b>${top?`Correct: ${esc(p.san)}.`:`Good: ${esc(uciSan(p.fen,PZ.uci))} is close to the best move, ${esc(p.san)}.`}</b> Engine line: ${esc(p.line.join(' '))}.<br>In the game you played ${esc(p.played)}. ${esc(p.note)}</div>`; }
+  if(PZ.status==='ok'){ const top=PZ.uci===p.best; msg=`<div class="pzmsg ok"><b>${top?`Correct: ${esc(p.san)}.`:`Good: ${esc(uciSan(p.fen,PZ.uci))} is close to the best move, ${esc(p.san)}.`}</b> Engine line: ${esc(p.line.join(' '))}.<br>In the game you played ${esc(p.played)}. ${esc(p.note)}</div>`; }
   else if(PZ.status==='no') msg=`<div class="pzmsg no">Not that one. Try again${PZ.tries>=2?', or use the hint':''}.</div>`;
   else if(PZ.status==='shown') msg=`<div class="pzmsg">The best move was <b>${esc(p.san)}</b> (${esc(p.line.join(' '))}). In the game you played ${esc(p.played)}. ${esc(p.note)} This position comes back in 10 minutes.</div>`;
   const done=PZ.status==='ok'||PZ.status==='shown';
@@ -957,13 +972,14 @@ function practiceCard(q){
 function drawPractice(opt){ if(!PZ||!PB) return; const p=PZ.p, white=p.fen.split(' ')[1]==='w', v=PZ.view, done=PZ.status==='ok'||PZ.status==='shown';
   PB.set({fen:v?v.fen:p.fen,orient:white?'white':'black',last:v?v.last:(p.last?[p.last.slice(0,2),p.last.slice(2,4)]:null),check:v?v.check:inCheck(p.fen),
     dests:!done&&!v?destsOf(p.fen):null,color:white?'w':'b',arrows:PZ.status==='shown'?[{from:p.best.slice(0,2),to:p.best.slice(2,4)}]:[],hint:PZ.hint,marks:[],badge:null},opt); }
-function practiceMove(f,t){
+function practiceMove(f,t,drag,promo){
   if(!PZ||!ChessJS||PZ.busy||PZ.status==='ok'||PZ.status==='shown') return;
-  const p=PZ.p, c=new ChessJS(p.fen); try{ c.move({from:f,to:t,promotion:'q'}); }catch(e){ return; }
+  const p=PZ.p, c=new ChessJS(p.fen); try{ tryMove(c,f,t,promo); }catch(e){ return; }
+  const uci=moveUci(f,t,promo);
   PZ.view={fen:c.fen(),last:[f,t],check:c.inCheck()}; PZ.hint=null;
-  if(p.alts.map(u=>u.slice(0,4)).includes(f+t)){
-    PZ.status='ok'; PZ.uci=f+t; precord(p,PZ.tries===0&&!PZ.hinted); practiceCard(); drawPractice();
-    if(f+t===p.best.slice(0,4)&&p.line[1]) setTimeout(()=>{ if(!PZ||PZ.p!==p||!PZ.view) return; const c2=new ChessJS(PZ.view.fen);
+  if(p.alts.includes(uci)){
+    PZ.status='ok'; PZ.uci=uci; precord(p,PZ.tries===0&&!PZ.hinted); practiceCard(); drawPractice();
+    if(uci===p.best&&p.line[1]) setTimeout(()=>{ if(!PZ||PZ.p!==p||!PZ.view) return; const c2=new ChessJS(PZ.view.fen);
       try{ const m=c2.move(p.line[1]); PZ.view={fen:c2.fen(),last:[m.from,m.to],check:c2.inCheck()}; drawPractice(); }catch(e){} },600);
   } else { PZ.status='no'; PZ.tries++; PZ.busy=true; practiceCard(); drawPractice();
     setTimeout(()=>{ if(PZ&&PZ.p===p){ PZ.view=null; PZ.busy=false; drawPractice(); } },650); }
@@ -1031,7 +1047,12 @@ function pills(){ const c={W:0,L:0,D:0}; list.forEach(s=>c[outcome(s)]++); const
   const avg=ac.length?(ac.reduce((a,b)=>a+b,0)/ac.length).toFixed(1):'–';
   $('pills').innerHTML=`<span class="pill">${list.length} games</span><span class="pill">${c.W} W · ${c.L} L · ${c.D} D</span><span class="pill">Average accuracy <b>${avg}%</b></span>${IDX.pending?`<span class="pill dim">${IDX.pending} waiting for review</span>`:''}${IDX.generated?`<span class="pill dim">Updated ${esc(IDX.generated)}</span>`:''}`; }
 function setTc(t){ tcf=t; list=IDX.games.filter(s=>t==='all'||s.time_class===t); document.querySelectorAll('[data-tc]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tc===t)); PZ=null;SP=null;
-  pills(); gameList(); if(view!=='review') setView(view); }
+  pills();
+  // keep the open game if it fits the new filter, otherwise open the newest one that does, otherwise show an empty state
+  if(!list.length) showEmpty();
+  else if(!gid||!list.some(s=>s.id===gid)) selectGame(list[0].id);
+  else gameList();
+  if(view!=='review') setView(view); }
 
 document.addEventListener('click',e=>{
   if(!IDX) return;
@@ -1079,7 +1100,7 @@ Promise.all([fetch('index.json').then(r=>r.json()),fetch('lessons.json').then(r=
   $('foot').textContent=`Rapid and blitz games only. Moves graded by ${d.engine||'Stockfish'} at depth 14, re-checked at depth 18 with the top three moves when a move looks like a mistake. Grades and accuracy use Lichess's formulas (5 / 10 / 15 win-chance points for inaccuracy / mistake / blunder), so numbers differ from Chess.com's Game Review.`;
   const qs=new URLSearchParams(location.search), want=qs.get('g'), v=qs.get('view');
   const first=(want&&summary(want))?want:(list[0]&&list[0].id);
-  if(first) selectGame(first); else $('pills').innerHTML='<span class="pill dim">No games reviewed yet.</span>';
+  if(first) selectGame(first); else showEmpty();
   if(['patterns','openings','practice'].includes(v)) setView(v);
 }).catch(()=>{ $('pills').innerHTML='<span class="pill dim">Could not load the reviews. Reload the page.</span>'; });
 })();

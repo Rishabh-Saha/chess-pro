@@ -1,0 +1,63 @@
+name: Tests
+
+# Quick checks: no Stockfish, no network. The slow engine analysis only runs in refresh.yml.
+# Runs on pull requests and on pushes to main that touch code, tests or the page. The bot's "Update game reviews"
+# commits only touch docs/g, docs/index.json and the like, so they do not start it.
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - "*.py"
+      - "tests/**"
+      - "docs/index.html"
+      - "docs/board.js"
+      - "docs/vendor/**"
+      - "data/**"
+      - "requirements.txt"
+      - ".github/workflows/tests.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover tests -v
+
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pip install -r requirements.txt
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Build a small test site from the saved reviews in tests/fixtures
+        run: python tests/e2e/build_site.py "$RUNNER_TEMP/site"
+      - name: Run the browser tests
+        run: node tests/e2e/run.mjs "$RUNNER_TEMP/site"
