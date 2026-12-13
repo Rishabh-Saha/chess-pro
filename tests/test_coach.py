@@ -143,5 +143,48 @@ class Synthetic(unittest.TestCase):
         self.assertEqual((w, l, net), ([chess.ROOK], [chess.ROOK], 0))
 
 
+class PhaseAccuracy(unittest.TestCase):
+    def test_each_move_is_scored_once_in_its_own_phase(self):
+        calls = []
+        real = coach.lichess_accuracy
+        coach.lichess_accuracy = lambda cps, white_first=True: (calls.append((list(cps), white_first)), {"white": 1, "black": 2})[1]
+        try:
+            cps = [0, 10, 20, 30, 40, 50, 60]
+            phases = ["opening", "opening", "middlegame", "middlegame", "endgame", "endgame", "endgame"]
+            out = coach.phase_accuracy(cps, phases)
+        finally:
+            coach.lichess_accuracy = real
+        self.assertEqual(set(out), {"opening", "middlegame", "endgame"})
+        # evals before the first ply and after the last ply of the phase, and who moves first
+        self.assertEqual(calls, [([0, 10, 20], True), ([20, 30, 40], True), ([40, 50, 60], True)])
+        moves = [k for cps_, _ in calls for k in range(cps_[0] // 10, cps_[-1] // 10)]
+        self.assertEqual(sorted(moves), [0, 1, 2, 3, 4, 5], "every ply exactly once")
+
+    def test_phase_that_starts_on_blacks_move(self):
+        calls = []
+        real = coach.lichess_accuracy
+        coach.lichess_accuracy = lambda cps, white_first=True: (calls.append((list(cps), white_first)), {"white": 1, "black": 2})[1]
+        try:
+            coach.phase_accuracy([0, 1, 2, 3, 4, 5], ["opening", "opening", "opening", "middlegame", "middlegame", "middlegame"])
+        finally:
+            coach.lichess_accuracy = real
+        self.assertEqual(calls, [([0, 1, 2, 3], True), ([3, 4, 5], False)])
+
+    def test_short_games_and_one_move_phases_are_left_out(self):
+        self.assertEqual(coach.phase_accuracy([15], ["opening"]), {})
+        self.assertEqual(coach.phase_accuracy([15, 20], ["opening", "opening"]), {})
+        # three moves: two in the opening, one in the middlegame (too few to score)
+        self.assertEqual(set(coach.phase_accuracy([15, 20, 25, 30], ["opening", "opening", "middlegame", "middlegame"])), {"opening"})
+        self.assertEqual(set(coach.phase_accuracy([15, 20, 25, 30, 35], ["opening"] * 4 + ["middlegame"])), {"opening"})
+
+    def test_the_opening_blunder_counts_in_the_opening(self):
+        # 10...Kd8 is the last opening move: opening accuracy was shown as 66.0 and is really 19.6
+        with open(os.path.join(FIXTURES, "6563b064-f6c8-11f1-9be8-d84f3601000f.json"), encoding="utf-8") as f:
+            stored = json.load(f)
+        g = coach.annotate_game(json.loads(json.dumps(stored)))
+        self.assertEqual(g["acc_phase"]["opening"]["black"], 19.6)
+        self.assertEqual(g["accuracy"], stored["accuracy"], "overall accuracy must not change")
+
+
 if __name__ == "__main__":
     unittest.main()

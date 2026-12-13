@@ -680,6 +680,27 @@ def opening_info(g):
     return info
 
 
+PHASE_RANK = {"opening": 0, "middlegame": 1, "endgame": 2}
+
+
+def phase_accuracy(cps, phases):
+    """Accuracy of each phase, as {phase: {"white": x, "black": y}}.
+
+    cps[k] is the eval (White's view) of the position before ply k, with one more entry after the last ply, and
+    phases[k] is the phase of that position, so phases[k] is the phase of ply k. A phase is scored on its own
+    plies: from the eval before its first ply to the eval after its last one, so the move that ends a phase counts
+    in that phase and the move that starts the next one does not. The first ply may be Black's."""
+    out = {}
+    for ph in PHASE_RANK:
+        ks = [k for k in range(len(phases) - 1) if phases[k] == ph]
+        if len(ks) < 2:
+            continue
+        a = lichess_accuracy(cps[ks[0]:ks[-1] + 2], white_first=ks[0] % 2 == 0)
+        if a:
+            out[ph] = a
+    return out
+
+
 def annotate_game(g):
     me_color = chess.WHITE if g["me"] == "white" else chess.BLACK
     pos, names = book()
@@ -698,6 +719,8 @@ def annotate_game(g):
         sg = 1 if mover == chess.WHITE else -1
         before = chess.Board(START if i == 0 else plies[i - 1]["fen"])
         ph = phase(before)
+        if phases and PHASE_RANK[phases[-1]] > PHASE_RANK[ph]:
+            ph = phases[-1]  # a game never goes back a phase (a promotion can bring heavy pieces back)
         phases.append(ph)
         try:
             m = chess.Move.from_uci(p["uci"])
@@ -758,7 +781,8 @@ def annotate_game(g):
                     notes = [f"The only good move: the next best loses about {wb - w2:.0f} win-chance points."] + notes[:1]
             if notes:
                 p["coach"] = {"notes": notes}
-    phases.append(phase(chess.Board(plies[-1]["fen"])) if plies else "opening")
+    last = phase(chess.Board(plies[-1]["fen"])) if plies else "opening"
+    phases.append(max(last, phases[-1], key=PHASE_RANK.get) if phases else last)
     g["counts"] = {s: {c: sum(1 for p in plies if p["side"] == s and p["cls"] == c) for c in ORDER} for s in ("white", "black")}
     cps = [15] + [p["eval"] for p in plies]
     acc = lichess_accuracy(cps)
@@ -769,14 +793,8 @@ def annotate_game(g):
                   for i, p in enumerate(plies) if p["side"] == side]
             acc[side] = round(sum(xs) / len(xs), 1) if xs else None
     g["accuracy"] = acc
-    # accuracy per phase, like lila's phaseAccuracies: each slice includes the position just before the phase starts
-    g["acc_phase"] = {}
-    for ph in ("opening", "middlegame", "endgame"):
-        idx = [i for i in range(len(cps)) if phases[i] == ph or (i + 1 < len(phases) and phases[i + 1] == ph)]
-        if len(idx) >= 3:
-            a = lichess_accuracy([cps[i] for i in idx], white_first=idx[0] % 2 == 0)
-            if a:
-                g["acc_phase"][ph] = a
+    # accuracy per phase: each move is scored in the phase of the position it was played from
+    g["acc_phase"] = phase_accuracy(cps, phases)
     g["opening_info"] = opening_info(g)
     g["verdict"] = verdict(g)
     return g
