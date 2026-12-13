@@ -85,7 +85,7 @@ flowchart TD
   D --> E["coach.py annotates every game;<br/>files are rewritten only where content changed"]
   E --> F["signals.py refits the model"]
   F --> G{"Anything changed?"}
-  G -->|yes| H["Commit docs/ and push;<br/>GitHub Pages redeploys"]
+  G -->|yes| H["Commit docs/ and push (rebased onto anything<br/>pushed meanwhile); GitHub Pages redeploys"]
   G -->|no| K
   H --> K["ensure_pages.py: waits for the Pages deployment<br/>and re-runs it if it failed"]
   K --> J["notify.py: waits until the site lists the game,<br/>then one push per new game, if any"]

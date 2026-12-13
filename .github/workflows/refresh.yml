@@ -75,7 +75,18 @@ jobs:
           git config user.name "review-bot"
           git config user.email "review-bot@users.noreply.github.com"
           git add -A docs
-          git diff --cached --quiet || (git commit -m "Update game reviews" && git push)
+          if ! git diff --cached --quiet; then
+            git commit -m "Update game reviews"
+            # Someone may have pushed to main while the games were being analysed (that rejects a plain push and used to
+            # lose the whole run). Put our commit on top of theirs and push again; if both changed the same review file,
+            # the freshly made one wins (in a rebase, "theirs" is the commit being replayed).
+            for try in 1 2 3 4; do
+              git push && break
+              if [ "$try" = 4 ]; then echo "::error::could not push the reviews after 4 tries"; exit 1; fi
+              git pull --rebase -X theirs origin main
+              sleep $((try * 3))
+            done
+          fi
 
       - name: Make sure GitHub Pages published the latest commit
         if: steps.gate.outputs.go == 'true'
