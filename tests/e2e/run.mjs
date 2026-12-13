@@ -15,13 +15,16 @@ if (!chromium) { console.error('Playwright is not installed (npm i playwright)')
 
 const SITE = path.resolve(process.argv[2] || 'site');
 const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml' };
+const HITS = {};     // requests that reached the server, by path: shows which files the page revalidates
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
+  HITS[url.pathname] = (HITS[url.pathname] || 0) + 1;
   let f = path.join(SITE, decodeURIComponent(url.pathname));
   if (!f.startsWith(SITE)) { res.writeHead(403).end(); return; }
   if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
   if (!fs.existsSync(f)) { res.writeHead(404).end(); return; }
-  res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' }).end(fs.readFileSync(f));
+  // like GitHub Pages, which lets a browser reuse any file for ten minutes
+  res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream', 'cache-control': 'max-age=600' }).end(fs.readFileSync(f));
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const BASE = `http://127.0.0.1:${server.address().port}/`;
@@ -761,6 +764,82 @@ await test('flip: player names and clocks follow the board (button and F key)', 
   await page.locator('#b-flip').click();
   eq(await orient(page, '#board'), 'black', 'the button flips it back');
   ok((await txt('#players-bot')).includes('You'), 'you are at the bottom again');
+});
+
+/* ---------------- a link from a notification can arrive before the site has the game ---------------- */
+// `published` flips to true when the fake deploy finishes; before that index.json does not list the game.
+const unpublished = (id, state) => route => {
+  const games = state.published ? INDEX.games : INDEX.games.filter(g => g.id !== id);
+  return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ...INDEX, games }) });
+};
+const NEWEST = () => INDEX.games[0].id;
+await test('a notification link to a game the site does not have yet: says so, then opens the game by itself', async page => {
+  const st = { published: false };
+  await page.route('**/index.json', unpublished(GAME.blackRapid, st));
+  await page.goto(BASE + `?g=${GAME.blackRapid}`);
+  await page.waitForSelector('#notice:not([hidden])');
+  ok((await page.locator('#notice').innerText()).includes('not published yet'), 'the notice says the game is not published yet');
+  ok((await heroText(page)).includes('Spooner_R'), 'meanwhile the newest game is shown');
+  st.published = true;                                       // the deploy finishes; the page finds out on its own
+  await page.waitForFunction(() => document.querySelector('#players-top').innerText.includes('ikik092725'), null, { timeout: 6000 });
+  ok(await page.locator('#notice').isHidden(), 'the notice goes away');
+  ok(new URL(page.url()).searchParams.get('g') === GAME.blackRapid, 'the address is the new game');
+});
+await test('the notice has a Check now button, and it can be dismissed for good', async page => {
+  const st = { published: false };
+  await page.route('**/index.json', unpublished(GAME.blackRapid, st));
+  await page.goto(BASE + `?g=${GAME.blackRapid}`);
+  await page.waitForSelector('#notice:not([hidden]) [data-notice="check"]');
+  st.published = true;
+  await page.locator('[data-notice="check"]').click();
+  await page.waitForFunction(() => document.querySelector('#players-top').innerText.includes('ikik092725'), null, { timeout: 4000 });
+  st.published = false;
+  await page.goto(BASE + `?g=${GAME.blackRapid}`);
+  await page.waitForSelector('#notice:not([hidden])');
+  await page.locator('[data-notice="close"]').click();
+  ok(await page.locator('#notice').isHidden(), 'dismissed');
+  st.published = true; await page.waitForTimeout(2600);       // longer than the first poll
+  ok((await heroText(page)).includes('Spooner_R'), 'nothing is opened behind your back after you dismissed it');
+});
+await test('if you moved to another game meanwhile, the new game is offered and not forced on you', async page => {
+  const st = { published: false };
+  await page.route('**/index.json', unpublished(GAME.blackRapid, st));
+  await page.goto(BASE + `?g=${GAME.blackRapid}`);
+  await page.waitForSelector('#notice:not([hidden])');
+  await page.locator(`#gamelist [data-g="${GAME.white}"]`).click();
+  await page.waitForFunction(() => document.querySelector('#players-top').innerText.includes('HASRALI'));
+  st.published = true;
+  await page.locator('[data-notice="check"]').click();
+  await page.waitForSelector('[data-notice="open"]');
+  ok((await page.locator('#notice').innerText()).includes('Your new game is ready'), 'it says the game is ready');
+  ok((await page.locator('#players-top').innerText()).includes('HASRALI'), 'you stay where you are');
+  await page.locator('[data-notice="open"]').click();
+  await page.waitForFunction(() => document.querySelector('#players-top').innerText.includes('ikik092725'));
+  ok(await page.locator('#notice').isHidden(), 'the notice is gone once you open it');
+});
+await test('a link to a game the site already has shows no notice', async page => {
+  await open(page, `?g=${GAME.blackRapid}`);
+  ok(await page.locator('#notice').isHidden(), 'no notice');
+  await open(page);
+  ok(await page.locator('#notice').isHidden(), 'no notice without a link either');
+});
+await test('the notice fits the screen and stays clear of the bottom navigation on a phone', async page => {
+  const st = { published: false };
+  await page.route('**/index.json', unpublished(GAME.blackRapid, st));
+  await page.goto(BASE + `?g=${GAME.blackRapid}`);
+  await page.waitForSelector('#notice:not([hidden])');
+  const r = await page.evaluate(() => { const n = document.querySelector('#notice').getBoundingClientRect(), b = [...document.querySelectorAll('.bnav')].map(e => e.getBoundingClientRect()).find(x => x.height > 0);
+    return { l: n.left, r: n.right, bottom: n.bottom, navTop: b && b.top, w: innerWidth, sw: document.documentElement.scrollWidth }; });
+  ok(r.l >= 0 && r.r <= r.w, `inside the screen (${r.l}..${r.r} of ${r.w})`);
+  ok(r.navTop && r.bottom <= r.navTop, `above the navigation (${r.bottom} vs ${r.navTop})`);
+  ok(r.sw <= r.w, 'no sideways scrolling');
+}, { viewport: { width: 390, height: 844 } });
+await test('the data files are revalidated, so a browser that cached the old index cannot hide a new game', async page => {
+  await open(page, `?g=${GAME.blackRapid}`);
+  const before = { ...HITS };
+  await open(page, `?g=${GAME.blackRapid}`);                  // a second visit inside the ten minutes the server allows caching
+  for (const f of ['/index.json', '/lessons.json', '/signals.json', `/g/${GAME.blackRapid}.json`])
+    ok((HITS[f] || 0) > (before[f] || 0), `${f} was requested again`);
 });
 
 await browser.close(); server.close();

@@ -27,6 +27,7 @@
   .tcmenu.open .tcpop{display:flex}
   .tcpop button{justify-content:flex-start;height:var(--tap);padding:0 var(--s3);border-radius:var(--r1);text-align:left}
   .bnav{display:flex}
+  .toast{bottom:calc(var(--bnav) + var(--s3) + env(safe-area-inset-bottom))}
   .games{width:100%;top:auto;bottom:0;max-height:84dvh;border-radius:var(--r3) var(--r3) 0 0;transform:translateY(102%);padding-bottom:calc(var(--s3) + env(safe-area-inset-bottom))}
   .games.open{transform:none}
   .games .glist{min-height:30dvh}

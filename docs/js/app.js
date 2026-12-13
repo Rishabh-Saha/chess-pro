@@ -41,6 +41,36 @@ addEventListener('popstate', () => {
   setView(v, false);
 });
 
+/* ---------- a link to a game the site does not have yet ---------- */
+const getJson = u => fetch(u, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(u); return r.json(); });
+let waiting = null;
+function notice(html) { const n = $('notice'); n.innerHTML = html + '<button type="button" class="btn sm ghost" data-notice="close" aria-label="Dismiss">' + ICON.close + '</button>'; n.hidden = false; }
+function stopWaiting() { if (waiting) clearTimeout(waiting.t); waiting = null; $('notice').hidden = true; }
+function openPublished(id) { S.list = S.IDX.games.filter(s => S.tcf === 'all' || s.time_class === S.tcf); R.selectGame(id); }
+async function checkFor(id) {
+  try { const d = await getJson('index.json'); if (d.games.some(s => s.id === id)) { S.IDX = d; return true; } } catch (e) { /* offline: try again */ }
+  return false;
+}
+function waitForGame(id) {
+  stopWaiting();
+  const shownId = S.gid, w = waiting = { id, n: 0, t: 0 };
+  notice('<span><b>This game is not published yet.</b> Showing your latest game; the new one opens as soon as it is ready.</span><button type="button" class="btn sm" data-notice="check">Check now</button>');
+  const poll = async () => {
+    if (waiting !== w) return;
+    if (await checkFor(id)) {
+      if (waiting !== w) return;
+      if (S.gid === shownId) { stopWaiting(); openPublished(id); }
+      else { S.list = S.IDX.games.filter(s => S.tcf === 'all' || s.time_class === S.tcf); renderGames(); notice('<span><b>Your new game is ready.</b></span><button type="button" class="btn sm" data-notice="open">Open it</button>'); }
+      return;
+    }
+    if (waiting !== w) return;
+    if (++w.n < 18) w.t = setTimeout(poll, 10000);
+    else notice('<span><b>Still not published.</b> Check again in a few minutes.</span><button type="button" class="btn sm" data-notice="check">Check now</button>');
+  };
+  w.t = setTimeout(poll, 1500);
+  w.poll = () => { clearTimeout(w.t); w.n = 0; poll(); };
+}
+
 /* ---------- time control ---------- */
 function setTc(t) {
   S.tcf = t; S.list = S.IDX.games.filter(s => t === 'all' || s.time_class === t); P.resetPractice();
@@ -68,7 +98,7 @@ function aboutFill() {
 }
 
 /* ---------- one click handler for the whole app ---------- */
-const SEL = '[data-bset],[data-g],[data-ply],[data-chip],[data-tile],[data-go],a[data-view],button[data-view],[data-tc],[data-tcd],[data-k],[data-mode],[data-tab],[data-report],[data-games-open],[data-gres],[data-gcol],[data-pw],[data-ocol],[data-osort],[data-practise],[data-plen],[data-pmode],[data-retry],[data-info],' +
+const SEL = '[data-bset],[data-g],[data-ply],[data-chip],[data-tile],[data-go],a[data-view],button[data-view],[data-tc],[data-tcd],[data-k],[data-mode],[data-tab],[data-report],[data-games-open],[data-notice],[data-gres],[data-gcol],[data-pw],[data-ocol],[data-osort],[data-practise],[data-plen],[data-pmode],[data-retry],[data-info],' +
   '#tcbtn,#games-close,#scrim,#b-start,#b-prev,#b-next,#b-end,#b-flip,#k-try,#k-reveal,#pz-hint,#pz-show,#pz-exit,#pr-next,#pr-hint,#pr-show,#pr-skip,#sp-check,#sp-none,#sp-show,#sp-next,#sp-reset,#ps-review,#ps-again';
 document.addEventListener('click', e => {
   if (!S.IDX) return;
@@ -96,6 +126,9 @@ document.addEventListener('click', e => {
   else if (d.pmode) { P.setPMode(d.pmode); P.go(); }
   else if (d.plen) { P.setLen(+d.plen); P.go(); }
   else if (d.pw) { setWindow(+d.pw); patterns(); }
+  else if (d.notice === 'check') { if (waiting) waiting.poll(); }
+  else if (d.notice === 'open') { const id = waiting && waiting.id; stopWaiting(); if (id) openPublished(id); }
+  else if (d.notice === 'close') stopWaiting();
   else if (d.ocol) { setColour(d.ocol); openings(); }
   else if (d.osort) { setSort(d.osort); openings(); }
   else if (t.id === 'k-try') R.startPuzzle();
@@ -149,12 +182,13 @@ function boot() {
   $('moment').innerHTML = skeleton; $('review').classList.add('loading');
   import('../vendor/chess.js').then(m => { S.ChessJS = m.Chess; if (S.G && S.puz) R.drawBoard({ anim: false }); if (S.view === 'practice') P.redraw(); }).catch(() => {});
   const tl = $('tlcard'), mq = matchMedia('(max-width:820px)'); const fold = () => { tl.open = !mq.matches; }; fold(); mq.addEventListener('change', fold);
-  Promise.all([fetch('index.json').then(r => { if (!r.ok) throw 0; return r.json(); }), fetch('lessons.json').then(r => r.json()).catch(() => ({})), fetch('signals.json').then(r => (r.ok ? r.json() : null)).catch(() => null)]).then(([d, les, sig]) => {
+  Promise.all([getJson('index.json'), getJson('lessons.json').catch(() => ({})), getJson('signals.json').catch(() => null)]).then(([d, les, sig]) => {
     S.IDX = d; S.LES = les; S.SIG = sig; S.list = d.games; $('user').textContent = d.user; $('user').href = 'https://www.chess.com/member/' + encodeURIComponent(d.user);
-    const q = new URLSearchParams(location.search), want = q.get('g'), v = q.get('view'), first = (want && summary(want)) ? want : (S.list[0] && S.list[0].id);
+    const q = new URLSearchParams(location.search), want = q.get('g'), v = q.get('view'), known = !!(want && summary(want)), first = known ? want : (S.list[0] && S.list[0].id);
     document.querySelectorAll('[data-tc]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tc === 'all'));
     if (first) R.selectGame(first); else R.showEmpty();
     setView(VIEWS.includes(v) ? v : 'review', false);
+    if (want && !known) waitForGame(want);     // a link from a notification can arrive before the site has the game
   }).catch(fail);
 }
 boot();

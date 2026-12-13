@@ -239,7 +239,7 @@ export function showEmpty() {
 export async function selectGame(id, at) {
   S.gid = id; const app = appEl(); app.classList.add('loading'); app.classList.remove('empty', 'failed'); $('empty').hidden = true; renderGames();
   let g = S.cache.get(id);
-  if (!g) { try { g = await fetch('g/' + encodeURIComponent(id) + '.json').then(r => { if (!r.ok) throw 0; return r.json(); }); S.cache.set(id, g); }
+  if (!g) { try { g = await fetch('g/' + encodeURIComponent(id) + '.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw 0; return r.json(); }); S.cache.set(id, g); }
     catch (e) { app.classList.remove('loading'); app.classList.add('failed'); $('moment').innerHTML = `<div class="coach-body"><div class="state"><h2>Could not load this game</h2><p>The review file did not load. Check your connection and try again.</p><button type="button" class="btn pri" data-retry="${esc(id)}">${ICON.retry}Try again</button></div></div>`; return; } }
   if (S.gid !== id) return;
   S.G = g; S.puz = null; S.flip = g.me === 'black'; const ks = keys(); S.ply = at != null ? at : (ks.length ? ks[0].i : 0);
