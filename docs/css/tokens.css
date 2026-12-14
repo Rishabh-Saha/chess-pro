@@ -7,7 +7,7 @@
   /* accent: used only for the primary action, the selected state and key highlights */
   --accent:#E8B04B; --accent-ink:#17120A; --accent-soft:rgba(232,176,75,.14);
   /* move grades (always paired with a symbol so colour is never the only cue) */
-  --brilliant:#26C6A8; --great:#5BC0EB; --best:#74C365; --excellent:#A8CC65; --good:#93A09D;
+  --brilliant:#26C6A8; --fork:#C79BF2; --great:#5BC0EB; --best:#74C365; --excellent:#A8CC65; --good:#93A09D;
   --inacc:#EBC458; --mistake:#F59A50; --blunder:#F06565; --book:#B89B79;
   /* outcomes and players */
   --win:var(--best); --loss:var(--blunder); --draw:var(--good);

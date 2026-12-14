@@ -1,10 +1,10 @@
 /* Charts and small graphics: the evaluation timeline, time per move, move-quality bars, sparklines, mini boards. */
 import { S } from './state.js';
-import { $, esc, wp, CLS, ORDER, gradeOf, keys, label, opp, fmtClock, sideEval, evalText, accOf, plyLabel } from './util.js';
+import { $, esc, wp, CLS, ORDER, isFork, gradeOf, keys, label, opp, fmtClock, sideEval, evalText, accOf, plyLabel } from './util.js';
 
 /* ---------- evaluation timeline ----------
    An interactive timeline of the whole game: click, tap or drag to move through it, hover or touch to see a move,
-   markers for your mistakes, blunders and brilliant moves (the chips add the rest), a ring on the biggest turning point. */
+   markers for your mistakes, blunders, brilliant moves and forks you found (the chips add the rest), a ring on the biggest turning point. */
 const TLW = 600, TLH = 140;
 export function timeline() {
   const g = S.G, n = g.plies.length; if (!n) { $('tl').innerHTML = ''; return; }
@@ -14,9 +14,9 @@ export function timeline() {
   const focus = g.verdict && g.verdict.focus;
   const mark = k => {
     const grade = gradeOf(k.p), tp = k.i === focus;
-    return `<button type="button" class="tl-dot${tp ? ' tp' : ''}" data-ply="${k.i}" aria-label="${esc(label(k.p, k.i))}, ${esc(grade.n)}${tp ? ', the turning point' : ''}" style="left:${(k.i / n * 100).toFixed(2)}%;top:${(y(vals[k.i]) / TLH * 100).toFixed(1)}%;--gc:${CLS[k.p.cls] ? CLS[k.p.cls].c : grade.c}"><i aria-hidden="true">${esc(CLS[k.p.cls] ? CLS[k.p.cls].b : '')}</i></button>`;
+    return `<button type="button" class="tl-dot${tp ? ' tp' : ''}" data-ply="${k.i}" aria-label="${esc(label(k.p, k.i))}, ${esc(isFork(k.p) ? 'fork' : grade.n)}${tp ? ', the turning point' : ''}" style="left:${(k.i / n * 100).toFixed(2)}%;top:${(y(vals[k.i]) / TLH * 100).toFixed(1)}%;--gc:${isFork(k.p) ? CLS.fork.c : CLS[k.p.cls] ? CLS[k.p.cls].c : grade.c}"><i aria-hidden="true">${esc(isFork(k.p) ? CLS.fork.b : CLS[k.p.cls] ? CLS[k.p.cls].b : '')}</i></button>`;
   };
-  const marked = g.plies.map((p, i) => ({ p, i: i + 1 })).filter(o => o.p.side === g.me && (S.filt.has(o.p.cls)));
+  const marked = g.plies.map((p, i) => ({ p, i: i + 1 })).filter(o => o.p.side === g.me && (S.filt.has(o.p.cls) || (S.filt.has('fork') && isFork(o.p))));
   if (focus && g.plies[focus - 1] && !marked.some(o => o.i === focus)) { marked.push({ p: g.plies[focus - 1], i: focus }); marked.sort((a, b) => a.i - b.i); }   // a best move or your opponent's mistake can be the turning point
   const step = n > 90 ? 20 : n > 40 ? 10 : 5; let t = '';
   for (let m = step; m * 2 <= n; m += step) t += `<span style="left:${(m * 2 / n * 100).toFixed(2)}%">${m}</span>`;

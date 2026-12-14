@@ -5,7 +5,7 @@ export const S = {
   gid: null, G: null, ply: 0, flip: false,
   puz: null,                           // "find the better move" exercise on the review board
   view: 'review',
-  filt: new Set(['blunder', 'mistake', 'brilliant']),
+  filt: new Set(['blunder', 'mistake', 'brilliant', 'fork']),
   cache: new Map(),                    // loaded game files
   ChessJS: null, MB: null,
   mode: 'guided',                      // 'guided' shows the answer, 'learn' hides it until you try

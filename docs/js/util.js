@@ -43,6 +43,7 @@ export const CLS = {
   brilliant: { c: 'var(--brilliant)', b: '!!', n: 'Brilliant' }, great: { c: 'var(--great)', b: '!', n: 'Great move' }, best: { c: 'var(--best)', b: '★', n: 'Best move' },
   excellent: { c: 'var(--excellent)', b: '✓', n: 'Excellent' }, good: { c: 'var(--good)', b: '·', n: 'Good' },
   inaccuracy: { c: 'var(--inacc)', b: '?!', n: 'Inaccuracy' }, mistake: { c: 'var(--mistake)', b: '?', n: 'Mistake' }, blunder: { c: 'var(--blunder)', b: '??', n: 'Blunder' },
+  fork: { c: 'var(--fork)', b: 'Y', n: 'Fork' },   // a tactic found, not a grade: it never appears as a move's class
 };
 export const ORDER = ['brilliant', 'great', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder'];
 export const BAD = ['inaccuracy', 'mistake', 'blunder'];
@@ -72,7 +73,9 @@ export const plyLabel = (i, san) => Math.ceil(i / 2) + (i % 2 === 1 ? '.' : '…
 export const label = (p, i) => plyLabel(i, p.san);
 export const fmtLine = (sans, from) => { from = from || 1; return sans.map((s, k) => { const i = from + k; return (i % 2 === 1 ? Math.ceil(i / 2) + '.' : (k === 0 ? Math.ceil(i / 2) + '…' : '')) + s; }).join(' '); };
 export const evBefore = (g, i) => (i === 1 ? g.start_eval : g.plies[i - 2].eval);
-export function keys() { return !S.G ? [] : S.G.plies.map((p, i) => ({ p, i: i + 1 })).filter(o => o.p.side === S.G.me && S.filt.has(o.p.cls)); }
+/* a fork you found: your top move attacks two pieces and the engine line then wins one (a tactic, not a grade) */
+export const isFork = p => !!(p.coach && p.coach.tactic === 'fork');
+export function keys() { return !S.G ? [] : S.G.plies.map((p, i) => ({ p, i: i + 1 })).filter(o => o.p.side === S.G.me && (S.filt.has(o.p.cls) || (S.filt.has('fork') && isFork(o.p)))); }
 export function fmtClock(s) { if (s == null) return ''; s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = Math.floor(s % 60); return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0') + (s < 20 ? '.' + Math.floor(s * 10 % 10) : ''); }
 export function base(g) { const b = parseInt((g.time_control || '').split('+')[0]); return isNaN(b) ? null : b; }
 export function clockAt(g, side, p) { for (let i = p - 1; i >= 0; i--) { const q = g.plies[i]; if (q.side === side && q.clk != null) return q.clk; } return base(g); }

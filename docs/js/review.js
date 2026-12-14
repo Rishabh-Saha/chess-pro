@@ -4,7 +4,7 @@ import { ui } from './storage.js';
 import * as U from './util.js';
 import { timeline, cursor, timeChart, qualityBars, accBars } from './charts.js';
 import { renderGames } from './games.js';
-const { $, esc, ICON, CLS, BAD, TOP, gradeOf, gradePill, sideEval, evalText, label, keys, fenAt, opp, accOf, fmtClock, clockAt, base, timeLabel, when, cap, pct, EVW, PHASES } = U;
+const { $, esc, ICON, CLS, BAD, TOP, isFork, gradeOf, gradePill, sideEval, evalText, label, keys, fenAt, opp, accOf, fmtClock, clockAt, base, timeLabel, when, cap, pct, EVW, PHASES } = U;
 
 const mobile = () => matchMedia('(max-width:820px)').matches;
 const reduced = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -24,11 +24,12 @@ export function drawBoard(opt) {
   const arrow = puz ? (puz.status === 'shown' ? g.plies[S.ply - 1].best_uci : null)
     : (wantArrow && last && !TOP.includes(last.cls) && !locked(sp) ? last.best_uci : null);
   const gl = last && gradeOf(last);
+  const fork = (!puz && wantArrow && last && U.isFork(last) && last.coach.aim) ? last.coach.aim.map(to => ({ from: last.uci.slice(2, 4), to, color: '#F0A020' })) : [];   // the forking piece to what it hits
   const badge = (!puz && last && !['good', 'excellent'].includes(last.cls) && !(last.book && !last.miss)) ? { sq: last.uci.slice(2, 4), c: gl.c, b: gl.b } : null;
   const fen = v ? v.fen : fenAt(g, sp);
   S.MB.set({ fen, orient: S.flip ? 'black' : 'white', last: v ? v.last : (last ? [last.uci.slice(0, 2), last.uci.slice(2, 4)] : null),
     check: v ? v.check : !!(last && /[+#]/.test(last.san)), dests: puz && !done && !v ? U.destsOf(fen) : null, color: g.me === 'white' ? 'w' : 'b',
-    arrows: arrow ? [{ from: arrow.slice(0, 2), to: arrow.slice(2, 4) }] : [], hint: puz && puz.hint, badge }, opt);
+    arrows: (arrow ? [{ from: arrow.slice(0, 2), to: arrow.slice(2, 4) }] : []).concat(fork), hint: puz && puz.hint, badge }, opt);
   const e = sp === 0 ? g.start_eval : g.plies[sp - 1].eval, pc = U.wp(e), whiteBig = pc >= 50;
   const fill = $('evalfill'), txt = $('evaltxt');
   fill.style.height = pc + '%'; fill.style.top = S.flip ? '0' : 'auto'; fill.style.bottom = S.flip ? 'auto' : '0';
@@ -90,6 +91,7 @@ export function coach() {
       if (oi.exit === S.ply) why += `<div class="theory"><b>${mine ? 'You left' : 'Your opponent left'} opening theory here.</b> ${oi.alts && oi.alts.length ? `Book moves in this position: ${oi.alts.map(a => `<b>${esc(a[0])}</b>${a[0] === oi.best ? " (also the engine's choice)" : ''}${a[1] ? ' · ' + esc(a[1]) : ''}`).join('; ')}.` : ''}</div>`;
       if (why) body += `<h4 class="h4">What happened</h4>${why}`;
       if (mine && co.tag && co.tag !== 'other' && S.LES[co.tag]) body += `<span class="tagchip">Pattern: ${esc(S.LES[co.tag][0])}</span>`;
+      if (co.tactic) body += `<span class="tagchip tactic">Tactic: ${co.tactic === 'fork' ? 'Fork' : mine ? 'Allows a fork' : 'Fork chance for you'}</span>`;
       if (mine && BAD.includes(p.cls) && p.why) body += `<button type="button" class="btn pri wide" id="k-try">${ICON.bulb}Find a better move</button>`;
       if (p.why) {
         const ln = (tag, col, arr, e) => `<b style="color:${col}">${tag}</b><div class="mv-line">${arr.map(m => `<span>${esc(m)}</span>`).join('')}</div><em>${sideEval(e)}</em>`;
@@ -149,14 +151,14 @@ export function setTab(t, focus) {
   if (t === 'moves') markCurrent();       // it may have changed while the tab was hidden
 }
 function chips() {
-  const cnt = k => S.G.plies.filter(p => p.side === S.G.me && p.cls === k).length;
-  $('chips').innerHTML = [['blunder', 'Blunders'], ['mistake', 'Mistakes'], ['inaccuracy', 'Could be better'], ['brilliant', 'Brilliant'], ['great', 'Great']].map(([k, l]) =>
+  const cnt = k => S.G.plies.filter(p => p.side === S.G.me && (k === 'fork' ? isFork(p) : p.cls === k)).length;
+  $('chips').innerHTML = [['blunder', 'Blunders'], ['mistake', 'Mistakes'], ['inaccuracy', 'Could be better'], ['brilliant', 'Brilliant'], ['great', 'Great'], ['fork', 'Forks']].map(([k, l]) =>
     `<button type="button" class="chip" data-chip="${k}" aria-pressed="${S.filt.has(k)}"><s style="background:${CLS[k].c}"></s><b aria-hidden="true">${esc(CLS[k].b)}</b>${l}<em>${cnt(k)}</em></button>`).join('');
 }
 function keyList() {
   const L = keys().sort((a, b) => b.p.loss - a.p.loss).slice(0, 12), hide = o => locked(o.i) || (S.mode === 'learn' && o.p.side === S.G.me && BAD.includes(o.p.cls) && !S.revealed.has(lockKey(o.i)));
   $('moments').innerHTML = L.length ? L.map(o => { const gr = gradeOf(o.p);
-    return `<button type="button" class="mom" data-ply="${o.i}" ${o.i === S.ply ? 'aria-current="true"' : ''}><span class="mn">${esc(label(o.p, o.i))}</span><span class="why"><b style="color:${gr.c}">${esc(gr.n)}</b>${o.p.cls === 'great' || hide(o) ? '' : ' · better ' + esc(o.p.best)}</span><span class="ls" style="color:${CLS[o.p.cls].c}">${o.p.cls === 'great' ? '!' : '−' + o.p.loss.toFixed(0)}</span></button>`; }).join('')
+    return `<button type="button" class="mom" data-ply="${o.i}" ${o.i === S.ply ? 'aria-current="true"' : ''}><span class="mn">${esc(label(o.p, o.i))}</span><span class="why"><b style="color:${isFork(o.p) ? CLS.fork.c : gr.c}">${esc(isFork(o.p) ? 'Fork' : gr.n)}</b>${o.p.cls === 'great' || isFork(o.p) || hide(o) ? '' : ' · better ' + esc(o.p.best)}</span><span class="ls" style="color:${isFork(o.p) ? CLS.fork.c : CLS[o.p.cls].c}">${o.p.cls === 'great' || isFork(o.p) ? '!' : '−' + o.p.loss.toFixed(0)}</span></button>`; }).join('')
     : '<div class="none">No moves of these grades. Pick other grades above.</div>';
 }
 function moveList() {
@@ -222,7 +224,7 @@ export function showBoard() {
 }
 export function tileJump(k) {
   S.filt.clear(); if (k === 'miss') { S.filt.add('mistake'); S.filt.add('blunder'); } else S.filt.add(k);
-  chips(); timeline(); const t = S.G.plies.map((p, i) => ({ p, i: i + 1 })).find(o => o.p.side === S.G.me && (k === 'miss' ? o.p.miss : o.p.cls === k));
+  chips(); timeline(); const t = S.G.plies.map((p, i) => ({ p, i: i + 1 })).find(o => o.p.side === S.G.me && (k === 'miss' ? o.p.miss : k === 'fork' ? isFork(o.p) : o.p.cls === k));
   if (t) go(t.i, { show: true }); else render();
 }
 export function toggleFilter(k) { S.filt.has(k) ? S.filt.delete(k) : S.filt.add(k); chips(); timeline(); render(); }

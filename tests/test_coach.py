@@ -260,3 +260,111 @@ class Brilliant(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Forks(unittest.TestCase):
+    """A fork is named only when the engine line proves it: two targets worth winning (the king counts), a forking piece
+    that cannot be taken for free, and a line that then wins one of them. Game d3ff953c has three forks by you, and the
+    opponent's 19.h4 that allowed the last one (the four positions Chess.com comments on)."""
+    GAME = "d3ff953c-f7cb-11f1-8e5e-f3c8c601000f"
+
+    def test_your_three_forks_are_named_with_what_they_win(self):
+        g = regress(self.GAME)
+        want = {19: ("Nxc2+", "gives check and attacks the rook on a1", "Nxa1", "6"),
+                27: ("Nc2+", "gives check and attacks the queen on e3", "Nxe3", "6"),
+                37: ("Qxg2+", "gives check and attacks the rook on h1", "Qxh1+", "6")}
+        for i, (san, does, cash, net) in want.items():
+            p = g["plies"][i]
+            self.assertEqual((p["san"], p["coach"].get("tactic")), (san, "fork"), i)
+            text = p["coach"]["notes"][0]
+            self.assertIn(f"{san} is a fork: it {does}", text)
+            self.assertIn(cash, text)
+            self.assertIn(f"a net gain of about {net} points of material", text)
+            self.assertTrue(text.endswith("Nicely spotted."), "praise only for your own move")
+            self.assertEqual(p["coach"]["aim"], sorted(p["coach"]["aim"]))
+            self.assertFalse(any("at once" in n for n in p["coach"]["notes"]), "the plain 'attacks both' note is replaced")
+
+    def test_the_squares_the_fork_hits_are_stored_for_the_board_arrows(self):
+        g = regress(self.GAME)
+        self.assertEqual([g["plies"][i]["coach"]["aim"] for i in (19, 27, 37)], [["a1", "e1"], ["e1", "e3"], ["d2", "h1"]])
+        self.assertNotIn("aim", g["plies"][36]["coach"], "the move that allows a fork draws nothing: the fork is the next move")
+
+    def test_the_opponents_move_that_allows_it_says_what_you_can_win(self):
+        p = regress(self.GAME)["plies"][36]                                  # 19.h4
+        self.assertEqual((p["san"], p["cls"], p["coach"].get("tactic")), ("h4", "good", "allowed_fork"))
+        text = p["coach"]["notes"][0]
+        self.assertIn("h4 allows a fork: Qxg2+ gives check and attacks the rook on h1", text)
+        self.assertIn("you win the rook on h1", text)
+
+    def test_the_recapture_is_part_of_the_story(self):
+        text = regress(self.GAME)["plies"][27]["coach"]["notes"][0]          # Nc2+ wins the queen, the knight is lost in return
+        self.assertIn("win the queen on e3 but lose the knight that took it", text)
+
+    def test_the_opponents_fork_is_told_about_them_and_without_praise(self):
+        g = regress("07a849c1-f5f8-11f1-b4e6-9376db01000f")
+        p = g["plies"][15]                                                   # their Nxc2+ against your king on e1 and rook on a1
+        self.assertEqual((p["san"], p["side"] == g["me"], p["coach"].get("tactic")), ("Nxc2+", False, "fork"))
+        text = p["coach"]["notes"][0]
+        self.assertIn("Nxc2+ is a fork: it gives check and attacks the rook on a1", text)
+        self.assertIn("they win the rook on a1", text)
+        self.assertNotIn("Nicely spotted", text)
+
+    def board_and_line(self):
+        g = regress(self.GAME)
+        before = chess.Board(g["plies"][18]["fen"])                          # before 10...Nxc2+
+        return before, coach.parse(before, g["plies"][19]["pv"])
+
+    def test_fork_line_unit(self):
+        before, line = self.board_and_line()
+        f = coach.fork_line(before, line, chess.BLACK)
+        self.assertEqual((f["cash"][1], f["cash"][2], f["check"]), (chess.A1, chess.ROOK, True))
+
+    def test_a_forking_piece_that_can_be_taken_for_free_is_not_a_fork(self):
+        before, line = self.board_and_line()
+        before.set_piece_at(chess.B1, chess.Piece(chess.PAWN, chess.WHITE))  # a pawn now guards c2
+        self.assertIsNone(coach.fork_line(before, line, chess.BLACK))
+
+    def test_a_line_that_does_not_cash_in_is_not_a_fork(self):
+        before, line = self.board_and_line()
+        self.assertIsNone(coach.fork_line(before, line[:2], chess.BLACK), "too short to prove anything")
+
+    def line(self, fen, sans):
+        b = chess.Board(fen)
+        line = coach.parse(b, sans)
+        self.assertEqual(len(line), len(sans), "the test line must be legal")
+        return b, line
+
+    # a knight on b4 can fork the king on e1 and the rook on a1 from c2 (a pawn on d3 guards c2)
+    FORKFEN = "7k/8/8/8/1n6/3p4/B6P/R3K3 b - - 0 1"
+
+    def test_a_constructed_fork_is_found(self):
+        b, line = self.line(self.FORKFEN, ["Nc2+", "Kd2", "Nxa1", "Kxd3", "Nb3", "Kc3"])
+        f = coach.fork_line(b, line, chess.BLACK)
+        self.assertEqual((f["cash"][1], f["cash"][2], f["net"], f["check"]), (chess.A1, chess.ROOK, 4, True))
+
+    def test_winning_something_else_is_not_cashing_in_the_fork(self):
+        b, line = self.line(self.FORKFEN, ["Nc2+", "Kd2", "Nb4", "Ke3", "Nxa2", "Kf4"])    # the bishop on a2 falls, the forked rook does not
+        self.assertIsNone(coach.fork_line(b, line, chess.BLACK))
+
+    def test_an_even_trade_is_not_a_win(self):
+        b, line = self.line("6k1/8/8/8/1n6/3p4/7P/B3K2R b - - 0 1", ["Nc2+", "Kd2", "Nxa1", "Rxa1", "Kg7", "Kxd3"])   # the bishop is taken, the knight is lost in return
+        self.assertIsNone(coach.fork_line(b, line, chess.BLACK))
+
+    def test_a_capture_the_line_has_not_settled_is_not_claimed(self):
+        fen = "7k/8/8/8/1n6/3p4/2Q4P/R3K3 b - - 0 1"                           # Nxc2+ takes a queen; the rook falls on the last move shown
+        b, line = self.line(fen, ["Nxc2+", "Kd1", "Nxa1"])
+        self.assertIsNone(coach.fork_line(b, line, chess.BLACK), "no quiet move follows, so nothing past the queen is counted")
+        b, line = self.line(fen, ["Nxc2+", "Kd1", "Nxa1", "Kd2", "Kg7"])
+        self.assertEqual(coach.fork_line(b, line, chess.BLACK)["cash"][1], chess.A1, "once the line settles, it is")
+
+    def test_attacking_one_piece_is_a_threat_not_a_fork(self):
+        b, line = self.line("7k/8/r7/8/8/8/8/4KB2 w - - 0 1", ["Bc4", "Kg7", "Bxa6", "Kf6", "Kd2", "Ke5"])
+        self.assertIsNone(coach.fork_line(b, line, chess.WHITE))
+
+    def test_a_king_never_forks(self):
+        b, line = self.line("k7/8/8/2n1n3/8/4K3/8/8 w - - 0 1", ["Kd4", "Nb3+", "Kxe5", "Nc5", "Kd5", "Nb7"])   # Kd4 attacks two loose knights
+        self.assertIsNone(coach.fork_line(b, line, chess.WHITE))
+
+    def test_grades_are_not_changed_by_the_fork_notes(self):
+        g = regress(self.GAME)
+        self.assertEqual([g["plies"][i]["cls"] for i in (19, 27, 36, 37)], ["best", "best", "good", "best"])

@@ -169,6 +169,8 @@ kbd{font:500 11px var(--mono);padding:1px 6px;border:1px solid var(--border);bor
 .coach-body .txt{margin-top:var(--s2);color:var(--text)}
 .coach-body .txt+.txt{color:var(--text2)}
 .coach-body .txt.dim{color:var(--muted)}
+.tagchip.tactic{border-color:var(--fork);color:var(--fork)}
+.tagchip + .tagchip{margin-left:var(--s2)}
 .tagchip{display:inline-block;margin-top:var(--s3);padding:3px 11px;border:1px solid var(--border);border-radius:var(--pill);color:var(--text2);font-size:12px}
 .theory{margin-top:var(--s3);padding:var(--s2) var(--s3);border-radius:var(--r2);background:var(--elev);font-size:13.5px;color:var(--text2)}
 .learn{margin-top:var(--s3);padding:var(--s3);border:1px dashed var(--accent);border-radius:var(--r2);background:var(--accent-soft);color:var(--text)}

@@ -766,6 +766,79 @@ def brilliant_note(before, m, mover, p, at, mine):
     return s + "."
 
 
+# ---------------------------------------------------------------- forks
+
+FORK_AT_LEAST = 2   # points of material the engine line must win before a fork is said to win something
+
+
+def fork_line(before, line, mover):
+    """The fork made by the first move of `line` (an engine line), when the line itself proves it, else None.
+    A fork here: the moved piece (not the king) attacks two or more targets worth winning (the king, or a piece worth 3
+    or more), it cannot simply be taken for free, and the line then captures one of those pieces, with the exchanges
+    over (the line goes on to a quiet move) and the forking side at least FORK_AT_LEAST points ahead."""
+    if len(line) < 3:
+        return None
+    m = line[0]
+    pc = before.piece_at(m.from_square)
+    if not pc or pc.piece_type == chess.KING or pc.color != mover:
+        return None
+    after = replay(before, line[:1])
+    tg = big(after, fork_targets(after, m.to_square, not mover))
+    if len(tg) < 2 or not attacker_safe(after, m.to_square, mover):
+        return None
+    kinds = {t: after.piece_type_at(t) for t in tg if after.piece_type_at(t) != chess.KING}
+    b, cash = after.copy(), None
+    for i, mv in enumerate(line[1:], start=1):
+        if i % 2 == 0 and b.is_capture(mv) and not b.is_en_passant(mv) and kinds.get(mv.to_square) == b.piece_type_at(mv.to_square):
+            cash = (i, mv.to_square, kinds[mv.to_square])  # the same piece that was forked, taken by the forking side
+            break
+        b.push(mv)
+    if not cash:
+        return None
+    won, lost, net, upto = tally(before, line, mover)
+    if net < FORK_AT_LEAST or cash[0] >= upto:  # the capture must be inside the settled part of the line
+        return None
+    return {"targets": tg, "check": any(after.piece_type_at(t) == chess.KING for t in tg), "cash": cash, "net": net, "upto": upto}
+
+
+def fork_text(before, line, f, subj):
+    """What the fork does and what the engine line wins with it. `subj` is who gets the material ('you' or 'they')."""
+    after = replay(before, line[:1])
+    names = [f"the {NAME[after.piece_type_at(t)]} on {chess.square_name(t)}" for t in f["targets"] if after.piece_type_at(t) != chess.KING]
+    does = ("gives check and attacks " + " and ".join(names)) if f["check"] else ("attacks " + " and ".join(names) + " at once")
+    i, sq, kind = f["cash"]
+    b, sans = before.copy(), []
+    for mv in line[:f["upto"]]:
+        sans.append(b.san(mv))
+        b.push(mv)
+    back = i + 1 < f["upto"] and replay(before, line[:i + 1]).is_capture(line[i + 1]) and line[i + 1].to_square == sq
+    took = NAME[replay(before, line[:i]).piece_type_at(line[i].from_square)]
+    lose = f" but lose the {took} that took it," if back else ","
+    return does, (f"In the engine line ({' '.join(sans)}) {subj} win the {NAME[kind]} on {chess.square_name(sq)}{lose} "
+                  f"a net gain of about {f['net']} points of material.")
+
+
+def fork_note(before, line, mover, mine):
+    """(the note, the squares the fork hits) for a move that is a fork, or None."""
+    f = fork_line(before, line, mover) if line else None
+    if not f:
+        return None
+    does, cash = fork_text(before, line, f, "you" if mine else "they")
+    return (f"{before.san(line[0])} is a fork: it {does}. {cash}" + (" Nicely spotted." if mine else ""),
+            sorted(chess.square_name(t) for t in f["targets"]))
+
+
+def allow_note(before, m, mover, mine, reply_line):
+    """One note for a move after which the other side has a fork (`reply_line` is the engine line from there), or None."""
+    after = replay(before, [m])
+    f = fork_line(after, reply_line, not mover) if reply_line else None
+    if not f:
+        return None
+    does, cash = fork_text(after, reply_line, f, "they" if mine else "you")
+    return f"{before.san(m)} allows a fork: {after.san(reply_line[0])} {does}. {cash}"
+
+
+
 def annotate_game(g):
     me_color = chess.WHITE if g["me"] == "white" else chess.BLACK
     pos, names = book()
@@ -853,8 +926,23 @@ def annotate_game(g):
                         and not before.is_check() and not escape and not after.is_checkmate():
                     p["cls"] = "great"
                     notes = [f"The only good move: the next best loses about {wb - w2:.0f} win-chance points."] + notes[:1]
+            # a fork: the engine's top move hits two targets and the line then wins one of them; or a move that allows one
+            tactic, aim = None, None
+            try:
+                if p["cls"] in ("best", "great", "brilliant") and p.get("uci") == p.get("best_uci") and not p.get("book"):
+                    line = parse(before, p.get("pv") or [])
+                    fk = fork_note(before, line, mover, mine) if line and line[0] == m else None
+                    if fk:
+                        notes, tactic, aim = [fk[0]] + [n for n in notes if "at once" not in n][:2], "fork", fk[1]
+                elif p["cls"] == "good" and i + 1 < len(plies):
+                    line = parse(chess.Board(p["fen"]), plies[i + 1].get("pv") or [])
+                    ak = allow_note(before, m, mover, mine, line)
+                    if ak:
+                        notes, tactic = [ak] + notes[:1], "allowed_fork"
+            except Exception:  # never let a coaching note break a review
+                pass
             if notes:
-                p["coach"] = {"notes": notes}
+                p["coach"] = {"notes": notes, **({"tactic": tactic} if tactic else {}), **({"aim": aim} if aim else {})}
     last = phase(chess.Board(plies[-1]["fen"])) if plies else "opening"
     phases.append(max(last, phases[-1], key=PHASE_RANK.get) if phases else last)
     g["counts"] = {s: {c: sum(1 for p in plies if p["side"] == s and p["cls"] == c) for c in ORDER} for s in ("white", "black")}

@@ -900,6 +900,39 @@ await test('a brilliant move: a chip, a key moment, a board badge, a timeline ma
   eq(await page.locator('[data-tile="brilliant"]').count(), 0, 'no tile for a game without one');
 });
 
+/* ---------------- a fork you found is a tactic: a Forks chip, a Fork label, a timeline marker, a key moment ---------------- */
+await test('a fork: a chip with its count, a key moment, a Fork label, a timeline marker, and a game without one shows none', async page => {
+  let k = -1;
+  await page.route(`**/g/${GAME.white}.json`, async route => {
+    const g = await (await route.fetch()).json();
+    k = g.plies.findIndex(p => p.side === g.me && p.cls === 'best' && !p.book);
+    g.plies[k].coach = { tactic: 'fork', aim: ['a1', 'e1'], notes: [`${g.plies[k].san} is a fork: it gives check and attacks the rook on a1. Test line.`, 'Takes the pawn on c2 with the knight.'] };
+    await route.fulfill({ json: g });
+  });
+  await open(page, `?g=${GAME.white}`);
+  await page.locator('[data-tab="moments"]').click();
+  const chip = page.locator('#chips [data-chip="fork"]');
+  const chipText = await chip.innerText();
+  ok(chipText.includes('Forks') && chipText.trim().endsWith('1'), 'a Forks chip with its count: ' + chipText);
+  eq(await chip.getAttribute('aria-pressed'), 'true', 'forks you found are key moments by default');
+  const dot = page.locator(`.tl-dot[data-ply="${k + 1}"]`);
+  eq(await dot.count(), 1, 'the timeline has a marker for it');
+  ok((await dot.getAttribute('aria-label')).includes('fork'), 'and says so for screen readers: ' + await dot.getAttribute('aria-label'));
+  await dot.click();
+  const card = await page.locator('#moment').innerText();
+  ok(card.includes('is a fork') && card.includes('Tactic: Fork'), 'the card explains it and carries the label: ' + card.replace(/\n+/g, ' | '));
+  ok(/key moment \d+ of/i.test(card), 'it is one of the key moments: ' + card.slice(0, 60));
+  eq(await page.locator('#board .cb-arrow').count(), 2, 'two arrows run from the forking piece to the king and the rook it attacks');
+  ok((await page.locator('#moments .mom').allInnerTexts()).some(t => t.includes('Fork')), 'it is listed with the key moments');
+  await chip.click();
+  eq(await page.locator(`.tl-dot[data-ply="${k + 1}"]`).count(), 0, 'switching the chip off removes the marker');
+  await chip.click();
+  await open(page, `?g=${GAME.blackRapid}`);
+  await page.locator('[data-tab="moments"]').click();
+  const other = await page.locator('#chips [data-chip="fork"]').innerText();
+  ok(other.trim().endsWith('0'), 'a game without a fork counts zero: ' + other);
+});
+
 /* ---------------- the page must not depend on Google Fonts to appear ---------------- */
 await test('a font stylesheet that never answers does not leave the page blank or white', async page => {
   await page.route(/fonts\.(googleapis|gstatic)\.com/, () => { /* never answers */ });
