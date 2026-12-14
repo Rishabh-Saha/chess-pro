@@ -4,7 +4,7 @@ import { ui } from './storage.js';
 import * as U from './util.js';
 import { timeline, cursor, timeChart, qualityBars, accBars } from './charts.js';
 import { renderGames } from './games.js';
-const { $, esc, ICON, CLS, BAD, gradeOf, gradePill, sideEval, evalText, label, keys, fenAt, opp, accOf, fmtClock, clockAt, base, timeLabel, when, cap, pct, EVW, PHASES } = U;
+const { $, esc, ICON, CLS, BAD, TOP, gradeOf, gradePill, sideEval, evalText, label, keys, fenAt, opp, accOf, fmtClock, clockAt, base, timeLabel, when, cap, pct, EVW, PHASES } = U;
 
 const mobile = () => matchMedia('(max-width:820px)').matches;
 const reduced = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -22,7 +22,7 @@ export function drawBoard(opt) {
   const v = puz && puz.view, done = puz && (puz.status === 'ok' || puz.status === 'shown');
   const wantArrow = BoardPrefs.prefs.arrow !== false;
   const arrow = puz ? (puz.status === 'shown' ? g.plies[S.ply - 1].best_uci : null)
-    : (wantArrow && last && !['best', 'great'].includes(last.cls) && !locked(sp) ? last.best_uci : null);
+    : (wantArrow && last && !TOP.includes(last.cls) && !locked(sp) ? last.best_uci : null);
   const gl = last && gradeOf(last);
   const badge = (!puz && last && !['good', 'excellent'].includes(last.cls) && !(last.book && !last.miss)) ? { sq: last.uci.slice(2, 4), c: gl.c, b: gl.b } : null;
   const fen = v ? v.fen : fenAt(g, sp);
@@ -86,16 +86,16 @@ export function coach() {
       if (co.kind === 'diff') why += `<p class="txt dim">No tactic found. What differs between the two engine lines (this may not be the whole reason):</p>`;
       if (notes) why += notes.map(t => `<p class="txt">${esc(t)}</p>`).join('');
       else if (p.why) why += `<p class="txt">${esc(p.why.text)}</p>`;
-      if (!c.book && !notes && !p.why) { if (p.cls === 'best') why += `<p class="txt">The engine's top choice.</p>`; else if (p.cls === 'great') why += `<p class="txt">The only good move here.</p>`; }
+      if (!c.book && !notes && !p.why) { if (p.cls === 'best') why += `<p class="txt">The engine's top choice.</p>`; else if (p.cls === 'great') why += `<p class="txt">The only good move here.</p>`; else if (p.cls === 'brilliant') why += `<p class="txt">A good move that gives up material.</p>`; }
       if (oi.exit === S.ply) why += `<div class="theory"><b>${mine ? 'You left' : 'Your opponent left'} opening theory here.</b> ${oi.alts && oi.alts.length ? `Book moves in this position: ${oi.alts.map(a => `<b>${esc(a[0])}</b>${a[0] === oi.best ? " (also the engine's choice)" : ''}${a[1] ? ' · ' + esc(a[1]) : ''}`).join('; ')}.` : ''}</div>`;
       if (why) body += `<h4 class="h4">What happened</h4>${why}`;
       if (mine && co.tag && co.tag !== 'other' && S.LES[co.tag]) body += `<span class="tagchip">Pattern: ${esc(S.LES[co.tag][0])}</span>`;
       if (mine && BAD.includes(p.cls) && p.why) body += `<button type="button" class="btn pri wide" id="k-try">${ICON.bulb}Find a better move</button>`;
       if (p.why) {
         const ln = (tag, col, arr, e) => `<b style="color:${col}">${tag}</b><div class="mv-line">${arr.map(m => `<span>${esc(m)}</span>`).join('')}</div><em>${sideEval(e)}</em>`;
-        if (!['best', 'great'].includes(p.cls) && !c.book) body += `<details class="disc"><summary>Best move<em>${esc(p.best)}</em>${ICON.down}</summary><p class="txt dim">The engine's top move here was <b>${esc(p.best)}</b>${p.pv && p.pv.length > 1 ? ` (${esc(p.pv.join(' '))})` : ''}. It is drawn on the board as a green arrow.</p></details>`;
+        if (!TOP.includes(p.cls) && !c.book) body += `<details class="disc"><summary>Best move<em>${esc(p.best)}</em>${ICON.down}</summary><p class="txt dim">The engine's top move here was <b>${esc(p.best)}</b>${p.pv && p.pv.length > 1 ? ` (${esc(p.pv.join(' '))})` : ''}. It is drawn on the board as a green arrow.</p></details>`;
         body += `<details class="disc"><summary>Engine continuation${ICON.down}</summary><div class="lines">${ln('Better', 'var(--best)', p.why.bl, p.why.be)}${ln('Played', c.c, p.why.pl, p.why.pe)}</div>${notes ? `<p class="txt dim">${esc(p.why.text)}</p>` : ''}<p class="note">Checked at depth ${p.why.depth}. These are the engine's expected moves, not the only good ones.</p></details>`;
-      } else if (!['best', 'great'].includes(p.cls) && !c.book) body += `<p class="txt">Better was <b>${esc(p.best)}</b>${p.pv && p.pv.length > 1 ? ` (${esc(p.pv.join(' '))})` : ''}.</p>`;
+      } else if (!TOP.includes(p.cls) && !c.book) body += `<p class="txt">Better was <b>${esc(p.best)}</b>${p.pv && p.pv.length > 1 ? ` (${esc(p.pv.join(' '))})` : ''}.</p>`;
     }
   }
   const modes = `<div class="modesw" role="group" aria-label="Review mode"><button type="button" data-mode="guided" aria-pressed="${S.mode === 'guided'}" title="Show the explanation and the better move straight away">Guided</button><button type="button" data-mode="learn" aria-pressed="${S.mode === 'learn'}" title="Hide the answer until you have tried the position">Learn</button></div>`;
@@ -150,7 +150,7 @@ export function setTab(t, focus) {
 }
 function chips() {
   const cnt = k => S.G.plies.filter(p => p.side === S.G.me && p.cls === k).length;
-  $('chips').innerHTML = [['blunder', 'Blunders'], ['mistake', 'Mistakes'], ['inaccuracy', 'Could be better'], ['great', 'Great']].map(([k, l]) =>
+  $('chips').innerHTML = [['blunder', 'Blunders'], ['mistake', 'Mistakes'], ['inaccuracy', 'Could be better'], ['brilliant', 'Brilliant'], ['great', 'Great']].map(([k, l]) =>
     `<button type="button" class="chip" data-chip="${k}" aria-pressed="${S.filt.has(k)}"><s style="background:${CLS[k].c}"></s><b aria-hidden="true">${esc(CLS[k].b)}</b>${l}<em>${cnt(k)}</em></button>`).join('');
 }
 function keyList() {
@@ -194,8 +194,8 @@ function story() {
 }
 export function report() {
   const g = S.G, me = g.me, v = g.verdict || {}, ct = (g.counts || {})[me] || {}, mine = g.plies.filter(p => p.side === me), ot = me === 'white' ? 'black' : 'white', oi = g.opening_info || {};
-  const tiles = [['great', ct.great], ['mistake', ct.mistake], ['blunder', ct.blunder], ['miss', mine.filter(p => p.miss).length]].filter(t => t[0] !== 'great' || t[1]);
-  const tile = ([k, n]) => { const c = k === 'miss' ? { c: 'var(--mistake)', b: '×', n: 'Misses' } : CLS[k]; const nm = k === 'miss' ? 'Misses' : k === 'great' ? 'Great moves' : cap(k) + 's';
+  const tiles = [['brilliant', ct.brilliant], ['great', ct.great], ['mistake', ct.mistake], ['blunder', ct.blunder], ['miss', mine.filter(p => p.miss).length]].filter(t => !['brilliant', 'great'].includes(t[0]) || t[1]);
+  const tile = ([k, n]) => { const c = k === 'miss' ? { c: 'var(--mistake)', b: '×', n: 'Misses' } : CLS[k]; const nm = k === 'miss' ? 'Misses' : k === 'great' ? 'Great moves' : k === 'brilliant' ? 'Brilliant moves' : cap(k) + 's';
     return `<${n ? 'button type="button" data-tile="' + k + '"' : 'div'} class="tile" style="--gc:${c.c}" title="${k === 'miss' ? 'Mistakes or blunders right after your opponent slipped' : 'Click to step through them'}"><i aria-hidden="true">${esc(c.b)}</i><b>${n || 0}</b><span>${nm}</span></${n ? 'button' : 'div'}>`; };
   const ap = g.acc_phase || {}, phs = PHASES.filter(k => ap[k]);
   const sec = (h, b, cls) => (b ? `<section class="rsec ${cls || ''}"><h3>${h}</h3>${b}</section>` : '');

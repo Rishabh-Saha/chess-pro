@@ -40,12 +40,13 @@ export const ICON = {
 
 /* ---------- move grades ---------- */
 export const CLS = {
-  great: { c: 'var(--great)', b: '!', n: 'Great move' }, best: { c: 'var(--best)', b: '★', n: 'Best move' },
+  brilliant: { c: 'var(--brilliant)', b: '!!', n: 'Brilliant' }, great: { c: 'var(--great)', b: '!', n: 'Great move' }, best: { c: 'var(--best)', b: '★', n: 'Best move' },
   excellent: { c: 'var(--excellent)', b: '✓', n: 'Excellent' }, good: { c: 'var(--good)', b: '·', n: 'Good' },
   inaccuracy: { c: 'var(--inacc)', b: '?!', n: 'Inaccuracy' }, mistake: { c: 'var(--mistake)', b: '?', n: 'Mistake' }, blunder: { c: 'var(--blunder)', b: '??', n: 'Blunder' },
 };
-export const ORDER = ['great', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder'];
+export const ORDER = ['brilliant', 'great', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder'];
 export const BAD = ['inaccuracy', 'mistake', 'blunder'];
+export const TOP = ['brilliant', 'great', 'best'];      // moves that need no "better move" shown next to them
 /* the grade as shown for one move: opening-book moves and "Miss" are variants of the plain classes */
 export function gradeOf(p) {
   if (p.book && ['great', 'best', 'excellent', 'good'].includes(p.cls) && !p.miss) return { c: 'var(--book)', b: '', n: 'Book move', book: true };

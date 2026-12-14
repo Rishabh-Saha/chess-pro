@@ -4,7 +4,7 @@ import { $, esc, wp, CLS, ORDER, gradeOf, keys, label, opp, fmtClock, sideEval, 
 
 /* ---------- evaluation timeline ----------
    An interactive timeline of the whole game: click, tap or drag to move through it, hover or touch to see a move,
-   markers for your mistakes, blunders and great moves, a ring on the biggest turning point. */
+   markers for your mistakes, blunders and brilliant moves (the chips add the rest), a ring on the biggest turning point. */
 const TLW = 600, TLH = 140;
 export function timeline() {
   const g = S.G, n = g.plies.length; if (!n) { $('tl').innerHTML = ''; return; }

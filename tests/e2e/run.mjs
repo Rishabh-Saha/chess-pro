@@ -54,7 +54,7 @@ async function test(name, fn, opt = {}) {
     if (seen.length) throw new Error('browser errors: ' + seen.join(' | '));
     results.push([name, true]); console.log('ok   ', name);
   } catch (e) {
-    results.push([name, false]); console.log('FAIL ', name, '\n      ', String(e.message || e).split('\n').slice(0, 4).join('\n       '));
+    results.push([name, false]); console.log('FAIL ', name, '\n      ', String(e.message || e).split('\n').slice(0, 4).join('\n       ')); if (process.env.STACK) console.log(String(e.stack).split('\n').slice(0, 5).join('\n'));
   }
   await ctx.close();
 }
@@ -871,6 +871,34 @@ for (const [w, h] of [[320, 700], [360, 800]]) {
     ok(right <= w, `the header buttons end at ${Math.round(right)}px of ${w}`);
   }, { viewport: { width: w, height: h } });
 }
+
+/* ---------------- a brilliant move (!!) is shown like the other grades ---------------- */
+await test('a brilliant move: a chip, a key moment, a board badge, a timeline marker, a summary tile and a quality row', async page => {
+  let k = -1;
+  await page.route(`**/g/${GAME.white}.json`, async route => {
+    const g = await (await route.fetch()).json();
+    k = g.plies.findIndex(p => p.side === g.me && p.cls === 'best' && !p.book);
+    const was = g.plies[k].cls; g.plies[k].cls = 'brilliant'; g.plies[k].coach = { notes: ['Test note: leaves your knight on f3 attacked by the pawn.'] };
+    g.counts[g.me][was]--; g.counts[g.me].brilliant = 1;
+    await route.fulfill({ json: g });
+  });
+  await open(page, `?g=${GAME.white}`);
+  const chip = page.locator('#chips [data-chip="brilliant"]');
+  const chipText = await chip.innerText();
+  ok(chipText.includes('Brilliant') && chipText.includes('!!') && chipText.trim().endsWith('1'), 'a Brilliant chip with its count: ' + chipText);
+  eq(await chip.getAttribute('aria-pressed'), 'true', 'brilliant moves are key moments by default');
+  ok(await page.locator(`.tl-dot[data-ply="${k + 1}"]`).count() === 1, 'the timeline has a marker for it');
+  await page.locator(`.tl-dot[data-ply="${k + 1}"]`).click();
+  const card = await page.locator('#moment').innerText();
+  ok(/brilliant/i.test(card) && card.includes('!!') && card.includes('Test note'), 'the key moment card names it and explains it: ' + card.replace(/\n+/g, ' | '));
+  ok(!/Better was|Win probability lost/.test(card), 'a good move shows no "better move" or lost win-chance');
+  ok((await page.locator('#board svg text').allTextContents()).some(t => t.trim() === '!!'), 'the board shows a !! badge');
+  await page.locator('#tab-report').click();
+  ok(await page.locator('[data-tile="brilliant"]').isVisible(), 'a summary tile');
+  ok((await page.locator('.qleg').first().innerText()).includes('Brilliant'), 'a row in the move-quality table');
+  await open(page, `?g=${GAME.blackRapid}`);
+  eq(await page.locator('[data-tile="brilliant"]').count(), 0, 'no tile for a game without one');
+});
 
 /* ---------------- the page must not depend on Google Fonts to appear ---------------- */
 await test('a font stylesheet that never answers does not leave the page blank or white', async page => {

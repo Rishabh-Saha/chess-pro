@@ -11,7 +11,7 @@ import chess
 import chess.polyglot
 
 VERSION = 3
-ORDER = ["great", "best", "excellent", "good", "inaccuracy", "mistake", "blunder"]
+ORDER = ["brilliant", "great", "best", "excellent", "good", "inaccuracy", "mistake", "blunder"]
 VAL = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
 NAME = {chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop", chess.ROOK: "rook", chess.QUEEN: "queen", chess.KING: "king"}
 START = chess.STARTING_FEN
@@ -64,6 +64,49 @@ def weak(board, sq, owner):
     if lt != chess.KING and VAL[lt] < VAL[p.piece_type]:
         return ("cheaper", lt)
     return None
+
+
+# Brilliant (!!): a best or near-best move that leaves material en prise. Chess.com does not publish its rule, so this is an
+# approximation of what it describes: a good move that gives up (or ignores a threat to) a piece, when you are not already
+# completely winning and the move does not leave you worse. "En prise" is counted exactly: every legal capture and
+# recapture on the square, each side stopping whenever it likes, and what the move itself captured is taken off.
+BRILLIANT_AT_LEAST = 3     # points of material left en prise, net of what the move captured (a minor piece)
+BRILLIANT_NOT_ABOVE = 85   # you were not already completely winning before the move (win-chance %)
+BRILLIANT_NOT_BELOW = 45   # and you are not losing after it
+
+
+def exchange(board, sq):
+    """Points the side to move nets by starting a capture sequence on sq (legal captures only, cheapest capturer first,
+    either side may stop). 0 if there is nothing to capture there."""
+    b, gains = board.copy(), []
+    while len(gains) < 10:
+        caps = [m for m in b.legal_moves if m.to_square == sq and b.is_capture(m)]
+        if not caps:
+            break
+        m = min(caps, key=lambda m: VAL.get(b.piece_type_at(m.from_square), 99))
+        gains.append(pv(b.piece_at(sq)))
+        b.push(m)
+    net = 0
+    for g in reversed(gains):
+        net = max(0, g - net)
+    return net
+
+
+def left_en_prise(before, m, mover):
+    """The worst the opponent can do to the mover's pieces (knight or better) after m: (points, square, what m captured)."""
+    cap = before.piece_at(m.to_square)
+    got = pv(cap) if cap else (1 if before.is_en_passant(m) else 0)
+    if m.promotion:
+        got += VAL[m.promotion] - 1            # a pawn that promotes has gained the difference
+    after = before.copy()
+    after.push(m)
+    worst, at = 0, None
+    for sq, pc in after.piece_map().items():
+        if pc.color == mover and pc.piece_type in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN):
+            x = exchange(after, sq)
+            if x > worst:
+                worst, at = x, sq
+    return worst - got, at, got
 
 
 def parse(board, sans):
@@ -701,6 +744,28 @@ def phase_accuracy(cps, phases):
     return out
 
 
+def brilliant_note(before, m, mover, p, at, mine):
+    """One checkable sentence for a brilliant move: what it leaves en prise and what the engine's line does about it."""
+    after = before.copy()
+    after.push(m)
+    pc, poss = after.piece_at(at), ("your" if mine else "their")
+    who = sorted({NAME[after.piece_type_at(a)] for a in after.attackers(not mover, at)})
+    by = " and ".join(f"the {w}" for w in who)
+    won, got = exchange(after, at), left_en_prise(before, m, mover)[2]
+    s = (f"{p['san']} leaves {poss} {NAME[pc.piece_type]} on {chess.square_name(at)} attacked by {by}; taking it would win {won} points on a simple count"
+         + (f" (the move itself captured {got})" if got else ""))
+    line = p.get("pv") or []
+    if len(line) > 1:
+        try:
+            r = after.parse_san(line[1])
+            if after.is_capture(r) and r.to_square == at:
+                return s + f", and the engine line allows it ({' '.join(line[:4])}): the move still holds up."
+        except ValueError:
+            return s + "."
+        return s + f", but the engine's best reply is {line[1]}, not the capture."
+    return s + "."
+
+
 def annotate_game(g):
     me_color = chess.WHITE if g["me"] == "white" else chess.BLACK
     pos, names = book()
@@ -710,7 +775,7 @@ def annotate_game(g):
             p.pop(k, None)
         if "cls0" in p:
             p["cls"] = p.pop("cls0")
-        p["cls"] = classify(p["loss"], p["cls"] in ("best", "great"))
+        p["cls"] = classify(p["loss"], p["cls"] in ("best", "great", "brilliant"))
     in_book = True
     phases = []
     for i, p in enumerate(plies):
@@ -770,6 +835,15 @@ def annotate_game(g):
                 notes = describe(before, m, mover, mine, prev_cap)
             except Exception:
                 notes = []
+            # brilliant: a best or near-best move that leaves material en prise (see left_en_prise)
+            # (king moves and castling are left out: in practice they only look like sacrifices in quiet endgames)
+            if p["cls"] in ("best", "excellent") and not p.get("book") and before.legal_moves.count() >= 2 \
+                    and before.piece_type_at(m.from_square) != chess.KING:
+                net, at, got = left_en_prise(before, m, mover)
+                prev_eval = plies[i - 1]["eval"] if i else g.get("start_eval", 15)
+                if net >= BRILLIANT_AT_LEAST and win_pct(prev_eval * sg) <= BRILLIANT_NOT_ABOVE and win_pct(p["eval"] * sg) >= BRILLIANT_NOT_BELOW:
+                    p["cls"] = "brilliant"
+                    notes = [brilliant_note(before, m, mover, p, at, mine)] + notes[:1]
             # great: the only good move. Every other move loses at least 15 win-chance points.
             if p["cls"] == "best" and "e2" in p and not p.get("book"):
                 wb, w2 = win_pct(p["eval"] * sg), win_pct(p["e2"] * sg)
@@ -937,7 +1011,7 @@ def mlabel(plies, i):
     """Move label for ply index i (0-based), with ?? / ? / ! like an annotated game."""
     p = plies[i]
     n = i // 2 + 1
-    mark = {"blunder": "??", "mistake": "?", "great": "!"}.get(p["cls"], "")
+    mark = {"blunder": "??", "mistake": "?", "great": "!", "brilliant": "!!"}.get(p["cls"], "")
     return f"{n}{'.' if p['side'] == 'white' else '…'} {p['san']}{mark}"
 
 
@@ -993,7 +1067,8 @@ def verdict(g):
     mine = [i for i, p in enumerate(plies) if p["side"] == me]
     bad = [i for i in mine if plies[i]["cls"] in ("mistake", "blunder")]
     greats = [i for i in mine if plies[i]["cls"] == "great"]
-    good = sum(1 for i in mine if plies[i]["cls"] in ("great", "best", "excellent"))
+    brills = [i for i in mine if plies[i]["cls"] == "brilliant"]
+    good = sum(1 for i in mine if plies[i]["cls"] in ("brilliant", "great", "best", "excellent"))
 
     def ph(i):
         return plies[i].get("ph") or (plies[i].get("coach") or {}).get("phase") or phase(chess.Board(START if i == 0 else plies[i - 1]["fen"]))
@@ -1009,7 +1084,7 @@ def verdict(g):
                 s.append(f"Nice comeback: you were {behind(ev[low])} after move {(low + 1) // 2} and turned it around.")
             tag = (plies[t].get("coach") or {}).get("tag")
             what = THEIR[tag].format(m=mlabel(plies, t)) if tag in THEIR else swing(plies, t, me, g.get("start_eval", 15))
-            reply = t + 1 < n and plies[t + 1]["cls"] in ("great", "best", "excellent", "good")
+            reply = t + 1 < n and plies[t + 1]["cls"] in ("brilliant", "great", "best", "excellent", "good")
             if reply:
                 s.append(f"The game turned in the {ph(t)}: {what}, and you made them pay with {mlabel(plies, t + 1)}.")
                 out["focus"] = t + 2
@@ -1040,7 +1115,7 @@ def verdict(g):
             out["focus"] = t + 1
             before = [i for i in mine if i < t]
             if len(before) >= 5 and len(s) < 2:
-                ok = sum(1 for i in before if plies[i]["cls"] in ("great", "best", "excellent"))
+                ok = sum(1 for i in before if plies[i]["cls"] in ("brilliant", "great", "best", "excellent"))
                 if ok / len(before) >= 0.6:
                     s.append(f"Up to then, {ok} of your {len(before)} moves were best or excellent.")
         if how == "on time" and ev[-1] > 150:
@@ -1059,5 +1134,10 @@ def verdict(g):
             out["focus"] = top
         else:
             s.append("A balanced game from start to finish.")
-    out["comment"] = " ".join(s[:2])
+    if brills and mlabel(plies, brills[0]) not in " ".join(s[:2]):     # a brilliant move is always worth a sentence, on top of the usual two
+        s = s[:2] + [f"You found a brilliant move: {mlabel(plies, brills[0])}." if len(brills) == 1
+                     else f"You found {len(brills)} brilliant moves, like {mlabel(plies, brills[0])}."]
+        out["comment"] = " ".join(s)
+    else:
+        out["comment"] = " ".join(s[:2])
     return out

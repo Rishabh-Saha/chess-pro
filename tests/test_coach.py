@@ -199,5 +199,64 @@ class MaterialWording(unittest.TestCase):
         self.assertEqual([n for n in every if "points of material up" in n], [], "no note calls a gain the final balance")
 
 
+def regress(gid, edit=None):
+    with open(os.path.join(os.path.dirname(__file__), "regress", gid + ".json"), encoding="utf-8") as f:
+        g = json.load(f)
+    if edit:
+        edit(g)
+    return coach.annotate_game(g)
+
+
+class Brilliant(unittest.TestCase):
+    """A best or near-best move that leaves material en prise is Brilliant (!!), as on Chess.com. The rule is an approximation:
+    a game where Chess.com awards one (9...Nd4 against sof2an0) must be found, and the false alarms of the first version must not."""
+    NEWSTYLE = "d3ff953c-f7cb-11f1-8e5e-f3c8c601000f"
+
+    def test_the_move_chess_com_calls_brilliant_is_found_and_is_the_only_one(self):
+        g = regress(self.NEWSTYLE)
+        p = g["plies"][17]                                                   # 9...Nd4
+        self.assertEqual((p["san"], p["cls"]), ("Nd4", "brilliant"))
+        self.assertEqual(coach.mlabel(g["plies"], 17), "9… Nd4!!")
+        text = " ".join(p["coach"]["notes"])
+        self.assertIn("bishop on e2", text)
+        self.assertIn("Bb3", text)                                           # the engine's reply: it does not take the bishop
+        self.assertEqual([sum(1 for q in g["plies"] if q["cls"] == "brilliant")], [1])
+        self.assertEqual((g["counts"]["black"]["brilliant"], g["counts"]["white"]["brilliant"]), (1, 0))
+        self.assertIn("9… Nd4!!", g["verdict"]["comment"])
+
+    def test_an_already_decided_game_or_a_losing_move_is_not_brilliant(self):
+        def winning_already(g): g["plies"][16]["eval"] = -900                # Black was +9 before the move
+        def losing_after(g): g["plies"][17]["eval"] = 400                    # and the move leaves Black clearly worse
+        for edit in (winning_already, losing_after):
+            self.assertNotEqual(regress(self.NEWSTYLE, edit)["plies"][17]["cls"], "brilliant", edit.__name__)
+
+    def test_king_moves_and_castling_are_never_brilliant(self):
+        g = regress("baab5494-edb5-11f1-a213-cdcce301000f")                  # 31.Kg1 was flagged by the first version
+        self.assertEqual(g["plies"][60]["san"], "Kg1")
+        self.assertNotEqual(g["plies"][60]["cls"], "brilliant")
+        self.assertEqual(sum(1 for p in g["plies"] if p["cls"] == "brilliant" and p["san"].startswith(("K", "O-O"))), 0)
+
+    def test_a_promotion_that_wins_a_rook_is_not_a_sacrifice(self):
+        g = regress("e496db44-e5bc-11f1-9d92-b8bff601000f")                  # 12.dxc8=Q+ trades queens but wins a rook and promotes
+        self.assertTrue(g["plies"][22]["san"].startswith("dxc8=Q"))
+        self.assertNotEqual(g["plies"][22]["cls"], "brilliant")
+        b = chess.Board("1r1q2k1/2P5/8/8/8/8/8/4K3 w - - 0 1")
+        net, at, got = coach.left_en_prise(b, chess.Move.from_uci("c7b8q"), chess.WHITE)
+        self.assertEqual(got, 13)                                            # the rook, plus a pawn becoming a queen
+        self.assertLess(net, coach.BRILLIANT_AT_LEAST)
+
+    def test_exchange_counts_captures_and_recaptures_with_legal_moves(self):
+        self.assertEqual(coach.exchange(chess.Board("4k3/8/8/3n4/4P3/8/8/4K3 w - - 0 1"), chess.D5), 3)      # a loose knight
+        self.assertEqual(coach.exchange(chess.Board("4k3/8/2p5/3n4/4P3/8/8/4K3 w - - 0 1"), chess.D5), 2)    # exd5 cxd5: a knight for a pawn
+        self.assertEqual(coach.exchange(chess.Board("4r1k1/8/8/3n4/8/4N3/8/4K3 w - - 0 1"), chess.D5), 0)    # the only attacker is pinned
+        self.assertEqual(coach.exchange(chess.Board("4k3/8/8/8/8/8/8/4K3 w - - 0 1"), chess.D5), 0)          # nothing there
+
+    def test_notify_mentions_brilliant_moves(self):
+        import notify
+        g = regress(self.NEWSTYLE)
+        g["white"] = "sof2an0"
+        self.assertIn("1 brilliant move", notify.line(g)[1])
+
+
 if __name__ == "__main__":
     unittest.main()

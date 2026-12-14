@@ -66,6 +66,8 @@ def line(g):
     bad = c.get("mistake", 0) + c.get("blunder", 0)
     acc = (g.get("accuracy") or {}).get(me)
     body = f"Accuracy {acc}%, {bad} mistake{'s' if bad != 1 else ''}/blunder{'s' if bad != 1 else ''}"
+    if c.get("brilliant"):
+        body += f", {c['brilliant']} brilliant move{'s' if c['brilliant'] != 1 else ''}"
     if c.get("great"):
         body += f", {c['great']} great move{'s' if c['great'] != 1 else ''}"
     comment = (g.get("verdict") or {}).get("comment")
