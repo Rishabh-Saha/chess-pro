@@ -933,6 +933,38 @@ await test('a fork: a chip with its count, a key moment, a Fork label, a timelin
   ok(other.trim().endsWith('0'), 'a game without a fork counts zero: ' + other);
 });
 
+/* ---------------- a good-looking move that leaves a piece hanging, in a game that was already decided ---------------- */
+await test('a hanging-piece warning, an "already losing" caption, a phone headline and a castling hint', async page => {
+  let k = -1;
+  await page.route(`**/g/${GAME.white}.json`, async route => {
+    const g = await (await route.fetch()).json();
+    k = g.plies.findIndex(p => p.side === g.me && p.cls === 'best' && !p.book);
+    const q = g.plies[k], sg = g.me === 'white' ? 1 : -1;
+    q.cls = 'excellent'; q.loss = 1.2; q.best = 'O-O-O'; q.best_uci = g.me === 'white' ? 'e1c1' : 'e8c8';
+    q.coach = { warn: { kind: 'hangs', piece: 'rook', sq: 'a1' }, notes: [`${q.san} leaves your rook on a1 attacked by the bishop on d4, and nothing defends it. On a simple count, Bxa1 wins 5 points.`] };
+    if (k > 0) g.plies[k - 1].eval = -650 * sg; else g.start_eval = -650 * sg;     // the mover was at about 8% winning chances
+    await route.fulfill({ json: g });
+  });
+  await open(page, `?g=${GAME.white}`);
+  await page.locator('#tab-moves').click();
+  await page.locator(`#moves [data-ply="${k + 1}"]`).first().click();
+  const card = await page.locator('#moment').innerText();
+  ok(/Excellent/.test(card), 'the grade is unchanged: ' + card.slice(0, 80).replace(/\n+/g, ' | '));
+  ok((await page.locator('#moment .wpill').innerText()).includes('Piece hanging'), 'a Piece hanging pill beside the grade');
+  ok(card.includes('leaves your rook on a1'), 'with the explanation');
+  const dec = await page.locator('#moment .decided').innerText();
+  ok(/already losing/.test(dec) && /\d+% winning chances/.test(dec) && /Check the evaluation/.test(dec), 'and the "already losing" caption: ' + dec);
+  ok(/O-O-O is castling queenside/.test(card), 'the castling move is explained: ' + card.slice(-260).replace(/\n+/g, ' | '));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(200);
+  const strip = await page.locator('#kstrip .ks-h').innerText();
+  eq(strip, 'Leaves your rook on a1 hanging', 'a phone sees the point under the board, without scrolling to the card');
+  ok(await page.locator('#kstrip .ks-h').isVisible(), 'and it is visible');
+  // the next move (an opponent move, no warning) shows no pill and, being decided too, a dim headline
+  await page.keyboard.press('ArrowRight');
+  eq(await page.locator('#moment .wpill').count(), 0, 'no pill on a move that hangs nothing');
+});
+
 /* ---------------- the page must not depend on Google Fonts to appear ---------------- */
 await test('a font stylesheet that never answers does not leave the page blank or white', async page => {
   await page.route(/fonts\.(googleapis|gstatic)\.com/, () => { /* never answers */ });

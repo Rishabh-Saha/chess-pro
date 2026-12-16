@@ -4,7 +4,7 @@ import { ui } from './storage.js';
 import * as U from './util.js';
 import { timeline, cursor, timeChart, qualityBars, accBars } from './charts.js';
 import { renderGames } from './games.js';
-const { $, esc, ICON, CLS, BAD, TOP, isFork, gradeOf, gradePill, sideEval, evalText, label, keys, fenAt, opp, accOf, fmtClock, clockAt, base, timeLabel, when, cap, pct, EVW, PHASES } = U;
+const { $, esc, ICON, CLS, BAD, TOP, isFork, warnOf, warnPill, decidedOf, decidedText, gradeOf, gradePill, sideEval, evalText, label, keys, fenAt, opp, accOf, fmtClock, clockAt, base, timeLabel, when, cap, pct, EVW, PHASES } = U;
 
 const mobile = () => matchMedia('(max-width:820px)').matches;
 const reduced = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -75,7 +75,7 @@ export function coach() {
   } else {
     const p = g.plies[S.ply - 1], c = gradeOf(p), mine = p.side === g.me, co = p.coach || {}, notes = co.notes && co.notes.length ? co.notes : null, lk = locked();
     color = c.c; eyebrow = idx >= 0 ? `Key moment <b>${idx + 1} of ${ks.length}</b>` : `Move <b>${S.ply} of ${n}</b>`;
-    body = `<div class="mv-row"><span class="mv-san">${esc(label(p, S.ply))}</span>${gradePill(p)}</div><small class="sub">${mine ? 'Your move' : "Opponent's move"}${p.spent != null ? ` · ${Math.round(p.spent)}s` : ''}</small>`;
+    body = `<div class="mv-row"><span class="mv-san">${esc(label(p, S.ply))}</span>${gradePill(p)}${warnPill(p)}</div><small class="sub">${mine ? 'Your move' : "Opponent's move"}${p.spent != null ? ` · ${Math.round(p.spent)}s` : ''}</small>`;
     if (c.book) body += `<p class="txt">Part of opening theory: <b>${esc(p.book_name || oi.name || 'the opening')}</b>.</p>`;
     else if (p.loss >= 0.1) body += `<div class="kvs">${stat('Win probability lost', `−${p.loss.toFixed(1)} points`, c.c)}${stat('Evaluation', `${sideEval(U.evBefore(g, S.ply))} → ${sideEval(p.eval)}`)}</div>`;
     if (lk) {
@@ -90,14 +90,15 @@ export function coach() {
       if (!c.book && !notes && !p.why) { if (p.cls === 'best') why += `<p class="txt">The engine's top choice.</p>`; else if (p.cls === 'great') why += `<p class="txt">The only good move here.</p>`; else if (p.cls === 'brilliant') why += `<p class="txt">A good move that gives up material.</p>`; }
       if (oi.exit === S.ply) why += `<div class="theory"><b>${mine ? 'You left' : 'Your opponent left'} opening theory here.</b> ${oi.alts && oi.alts.length ? `Book moves in this position: ${oi.alts.map(a => `<b>${esc(a[0])}</b>${a[0] === oi.best ? " (also the engine's choice)" : ''}${a[1] ? ' · ' + esc(a[1]) : ''}`).join('; ')}.` : ''}</div>`;
       if (why) body += `<h4 class="h4">What happened</h4>${why}`;
+      const dc = !c.book && decidedOf(g, S.ply); if (dc) body += `<p class="txt dim decided">${esc(decidedText(dc, mine))}</p>`;
       if (mine && co.tag && co.tag !== 'other' && S.LES[co.tag]) body += `<span class="tagchip">Pattern: ${esc(S.LES[co.tag][0])}</span>`;
       if (co.tactic) body += `<span class="tagchip tactic">Tactic: ${co.tactic === 'fork' ? 'Fork' : mine ? 'Allows a fork' : 'Fork chance for you'}</span>`;
       if (mine && BAD.includes(p.cls) && p.why) body += `<button type="button" class="btn pri wide" id="k-try">${ICON.bulb}Find a better move</button>`;
       if (p.why) {
         const ln = (tag, col, arr, e) => `<b style="color:${col}">${tag}</b><div class="mv-line">${arr.map(m => `<span>${esc(m)}</span>`).join('')}</div><em>${sideEval(e)}</em>`;
-        if (!TOP.includes(p.cls) && !c.book) body += `<details class="disc"><summary>Best move<em>${esc(p.best)}</em>${ICON.down}</summary><p class="txt dim">The engine's top move here was <b>${esc(p.best)}</b>${p.pv && p.pv.length > 1 ? ` (${esc(p.pv.join(' '))})` : ''}. It is drawn on the board as a green arrow.</p></details>`;
+        if (!TOP.includes(p.cls) && !c.book) body += `<details class="disc"><summary>Best move<em>${esc(p.best)}</em>${ICON.down}</summary><p class="txt dim">The engine's top move here was <b>${esc(p.best)}</b>${p.pv && p.pv.length > 1 ? ` (${esc(p.pv.join(' '))})` : ''}. It is drawn on the board as a green arrow.${castling(p.best)}</p></details>`;
         body += `<details class="disc"><summary>Engine continuation${ICON.down}</summary><div class="lines">${ln('Better', 'var(--best)', p.why.bl, p.why.be)}${ln('Played', c.c, p.why.pl, p.why.pe)}</div>${notes ? `<p class="txt dim">${esc(p.why.text)}</p>` : ''}<p class="note">Checked at depth ${p.why.depth}. These are the engine's expected moves, not the only good ones.</p></details>`;
-      } else if (!TOP.includes(p.cls) && !c.book) body += `<p class="txt">Better was <b>${esc(p.best)}</b>${p.pv && p.pv.length > 1 ? ` (${esc(p.pv.join(' '))})` : ''}.</p>`;
+      } else if (!TOP.includes(p.cls) && !c.book) body += `<p class="txt">Better was <b>${esc(p.best)}</b>${p.pv && p.pv.length > 1 ? ` (${esc(p.pv.join(' '))})` : ''}.${castling(p.best)}</p>`;
     }
   }
   const modes = `<div class="modesw" role="group" aria-label="Review mode"><button type="button" data-mode="guided" aria-pressed="${S.mode === 'guided'}" title="Show the explanation and the better move straight away">Guided</button><button type="button" data-mode="learn" aria-pressed="${S.mode === 'learn'}" title="Hide the answer until you have tried the position">Learn</button></div>`;
@@ -107,11 +108,20 @@ export function coach() {
     <div class="keys">${ks.length ? `${ks.length} key moment${ks.length > 1 ? 's' : ''} in this game` : 'No key moments with these filters'} · <kbd>N</kbd> next · <kbd>P</kbd> previous</div>`;
   strip(prev, next, idx, ks.length);
 }
+/* one short line under the move on a phone, where the explanation card is below the fold: what matters most about this move */
+function headline(p) {
+  const w = warnOf(p), mine = p.side === S.G.me, d = decidedOf(S.G, S.ply);
+  const t = w ? [`Leaves ${mine ? 'your' : 'their'} ${w.piece} on ${w.sq} hanging`, 'warn'] : isFork(p) ? ['A fork: it wins material', 'fork']
+    : d && !(p.book) ? [mine ? (d.kind === 'lost' ? 'Already losing here' : 'Already winning here') : (d.kind === 'lost' ? 'They were already losing' : 'They were already winning'), 'dim'] : null;
+  return t ? `<small class="ks-h ${t[1]}">${esc(t[0])}</small>` : '';
+}
+/* O-O and O-O-O are drawn as the king moving two squares */
+const castling = san => (/^O-O/.test(san) ? ` ${san === 'O-O' ? 'O-O is castling kingside' : 'O-O-O is castling queenside'}: the king moves two squares and the rook jumps over it, so the arrow runs from the king.` : '');
 /* a small previous / next strip under the board, so on a phone you never scroll to move between key moments */
 function strip(prev, next, idx, total) {
   const g = S.G, p = S.ply > 0 ? g.plies[S.ply - 1] : null;
   $('kstrip').innerHTML = `<button type="button" class="btn icon" data-k="prev" aria-label="Previous key moment" ${prev ? '' : 'disabled'}>${ICON.left}</button>
-    <div class="ks-t">${idx >= 0 ? `<b>Key moment ${idx + 1} of ${total}</b>` : `<b>${total ? total + ' key moment' + (total > 1 ? 's' : '') : 'No key moments'}</b>`}<span>${p ? esc(label(p, S.ply)) + ' ' + esc(gradeOf(p).b || '') : 'Start'}</span></div>
+    <div class="ks-t">${idx >= 0 ? `<b>Key moment ${idx + 1} of ${total}</b>` : `<b>${total ? total + ' key moment' + (total > 1 ? 's' : '') : 'No key moments'}</b>`}<span>${p ? esc(label(p, S.ply)) + ' ' + esc(gradeOf(p).b || '') : 'Start'}</span>${p ? headline(p) : ''}</div>
     <button type="button" class="btn icon" data-k="next" aria-label="Next key moment" ${next ? '' : 'disabled'}>${ICON.right}</button>`;
 }
 

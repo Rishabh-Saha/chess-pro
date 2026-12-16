@@ -839,6 +839,47 @@ def allow_note(before, m, mover, mine, reply_line):
 
 
 
+# ---------------------------------------------------------------- pieces left hanging
+
+HANG_AT_LEAST = 3   # points the opponent wins on a simple count (a minor piece), and that the engine's move would have saved
+
+
+def hang_note(before, m, best, mover, mine):
+    """(note, warn) for a move that leaves a piece the opponent can win on a simple count, when the engine's move would not
+    have left it. The count is exact for the captures on that square (legal moves, either side may stop) but it cannot see
+    deeper tactics, so the note says "on a simple count". Returns None when there is nothing to warn about."""
+    net, sq, got = left_en_prise(before, m, mover)
+    if sq is None or net < HANG_AT_LEAST or best is None or best == m:
+        return None
+    best_net = left_en_prise(before, best, mover)[0]
+    if net - best_net < HANG_AT_LEAST:
+        return None
+    after = replay(before, [m])
+    pc = after.piece_at(sq)
+    atk = sorted(after.attackers(not mover, sq), key=lambda a: VAL.get(after.piece_type_at(a), 99))
+    defenders = list(after.attackers(mover, sq))
+    low = atk[0]
+    lowt = after.piece_type_at(low)
+    by = f"the {NAME[lowt]} on {chess.square_name(low)}"
+    if not defenders:
+        why = "nothing defends it"
+    elif lowt != chess.KING and VAL[lowt] < VAL[pc.piece_type]:
+        why = f"it is worth more than the {NAME[lowt]} that attacks it"
+    else:
+        why = "it has defenders, but the recaptures still come out ahead for the side taking it"
+    caps = [c for c in after.legal_moves if c.to_square == sq and after.is_capture(c)]
+    take = after.san(min(caps, key=lambda c: VAL.get(after.piece_type_at(c.from_square), 99)))
+    piece, where = NAME[pc.piece_type], chess.square_name(sq)
+    san = before.san(m)
+    if mine:
+        text = f"{san} leaves your {piece} on {where} attacked by {by}, and {why}. On a simple count, {take} wins {net} points."
+        if best_net == 0:
+            text += f" {before.san(best)} would have kept it safe."
+    else:
+        text = f"{san} leaves their {piece} on {where} attacked by {by}, and {why}. On a simple count, you can win {net} points with {take}."
+    return text, {"kind": "hangs", "piece": piece, "sq": where}
+
+
 def annotate_game(g):
     me_color = chess.WHITE if g["me"] == "white" else chess.BLACK
     pos, names = book()
@@ -941,8 +982,17 @@ def annotate_game(g):
                         notes, tactic = [ak] + notes[:1], "allowed_fork"
             except Exception:  # never let a coaching note break a review
                 pass
+            # a move graded Good or Excellent that leaves a piece to be won, when the engine's move would not have
+            warn = None
+            try:
+                if p["cls"] in ("good", "excellent") and not p.get("book") and p.get("best_uci"):
+                    hn = hang_note(before, m, chess.Move.from_uci(p["best_uci"]), mover, mine)
+                    if hn:
+                        notes, warn = [hn[0]] + notes[:2], hn[1]
+            except Exception:  # never let a coaching note break a review
+                pass
             if notes:
-                p["coach"] = {"notes": notes, **({"tactic": tactic} if tactic else {}), **({"aim": aim} if aim else {})}
+                p["coach"] = {"notes": notes, **({"tactic": tactic} if tactic else {}), **({"aim": aim} if aim else {}), **({"warn": warn} if warn else {})}
     last = phase(chess.Board(plies[-1]["fen"])) if plies else "opening"
     phases.append(max(last, phases[-1], key=PHASE_RANK.get) if phases else last)
     g["counts"] = {s: {c: sum(1 for p in plies if p["side"] == s and p["cls"] == c) for c in ORDER} for s in ("white", "black")}

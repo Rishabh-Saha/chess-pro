@@ -368,3 +368,59 @@ class Forks(unittest.TestCase):
     def test_grades_are_not_changed_by_the_fork_notes(self):
         g = regress(self.GAME)
         self.assertEqual([g["plies"][i]["cls"] for i in (19, 27, 36, 37)], ["best", "best", "good", "best"])
+
+
+class Hanging(unittest.TestCase):
+    """A move graded Good or Excellent that leaves a piece to be won (on a simple count), when the engine's move would not
+    have, gets a warning. Game fdd6588e: 13.Qh5 left the rook on a1 to the bishop on d4 and was graded Excellent because
+    the game was already lost."""
+    GAME = "fdd6588e-f90d-11f1-b094-d1b8d701000f"
+    FEN = "r1bq1rk1/ppp2ppp/3p4/3Np3/1PPbP3/P2P3P/3BQ1P1/R3KB1n w Q - 0 13"   # before 13.Qh5
+
+    def test_the_move_in_the_game_is_warned_about_and_keeps_its_grade(self):
+        p = regress(self.GAME)["plies"][24]
+        self.assertEqual((p["san"], p["cls"], p["loss"]), ("Qh5", "excellent", 1.2))
+        self.assertEqual(p["coach"]["warn"], {"kind": "hangs", "piece": "rook", "sq": "a1"})
+        text = p["coach"]["notes"][0]
+        self.assertIn("Qh5 leaves your rook on a1 attacked by the bishop on d4, and nothing defends it", text)
+        self.assertIn("On a simple count, Bxa1 wins 5 points", text)
+        self.assertIn("O-O-O would have kept it safe", text)
+
+    def test_the_same_move_by_the_opponent_is_told_as_a_chance(self):
+        def flip(g): g["me"] = "black"
+        p = regress(self.GAME, flip)["plies"][24]
+        text = p["coach"]["notes"][0]
+        self.assertIn("Qh5 leaves their rook on a1", text)
+        self.assertIn("you can win 5 points with Bxa1", text)
+        self.assertNotIn("would have kept it safe", text)
+
+    def test_best_moves_and_moves_that_hang_nothing_get_no_warning(self):
+        g = regress(self.GAME)
+        warned = [p["san"] for p in g["plies"] if p.get("coach", {}).get("warn")]
+        self.assertEqual(warned.count("Qh5"), 1)
+        for p in g["plies"]:
+            if p.get("coach", {}).get("warn"):
+                self.assertIn(p["cls"], ("good", "excellent"))
+
+    def test_unit(self):
+        b = chess.Board(self.FEN)
+        qh5, castle, qe3 = (chess.Move.from_uci(u) for u in ("e2h5", "e1c1", "e2e3"))
+        self.assertEqual(coach.hang_note(b, qh5, castle, chess.WHITE, True)[1]["sq"], "a1")
+        self.assertIsNone(coach.hang_note(b, qh5, qh5, chess.WHITE, True), "the engine's own move")
+        self.assertIsNone(coach.hang_note(b, qh5, qe3, chess.WHITE, True), "the engine's move leaves the rook hanging just the same")
+        self.assertIsNone(coach.hang_note(b, castle, qh5, chess.WHITE, True), "castling hangs nothing")
+
+    def test_a_defended_piece_that_loses_only_the_exchange_is_not_hanging(self):
+        b = chess.Board(self.FEN)
+        b.set_piece_at(chess.B1, chess.Piece(chess.ROOK, chess.WHITE))       # Rb1 now guards a1: Bxa1 Rxa1 wins 5 and loses 3
+        self.assertEqual(coach.left_en_prise(b, chess.Move.from_uci("e2h5"), chess.WHITE)[0], 2)
+        ra2 = chess.Move.from_uci("a1a2")                                     # a move that leaves nothing at all: the gap is only 2 points
+        self.assertEqual(coach.left_en_prise(b, ra2, chess.WHITE)[0], 0)
+        self.assertIsNone(coach.hang_note(b, chess.Move.from_uci("e2h5"), ra2, chess.WHITE, True), "a 2-point loss is not worth a warning")
+
+    def test_a_capture_that_does_not_answer_a_check_is_not_available(self):
+        # Black's queen on g2 is attacked by the rook on g1; Re8+ gives check, and Rxg2 would not answer it
+        b = chess.Board("r6k/8/8/8/8/8/6q1/4K1R1 b - - 0 1")
+        self.assertIsNone(coach.hang_note(b, chess.Move.from_uci("a8e8"), chess.Move.from_uci("g2g1"), chess.BLACK, True))
+        quiet = coach.hang_note(b, chess.Move.from_uci("h8g8"), chess.Move.from_uci("g2g1"), chess.BLACK, True)
+        self.assertEqual(quiet[1]["sq"], "g2", "the same queen is hanging after a move that gives no check")

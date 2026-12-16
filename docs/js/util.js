@@ -56,6 +56,19 @@ export function gradeOf(p) {
 }
 export const BOOKSVG = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17120a" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.5C5.5 4.5 9 4.5 12 6.5c3-2 6.5-2 9-1V19c-2.5-1-6-1-9 1-3-2-6.5-2-9-1z"/><path d="M12 6.5V20"/></svg>';
 /* a coloured pill that always carries the symbol and the name */
+/* a piece the move leaves to be won, and how decided the game already was: two things the grade alone does not show */
+export const warnOf = p => (p.coach && p.coach.warn) || null;
+export const warnPill = p => (warnOf(p) ? `<span class="wpill" title="On a simple count the opponent can win a piece after this move"><b aria-hidden="true">!</b>Piece hanging</span>` : '');
+/* how decided the game was before this move, from the mover's side: 'lost' at 10% winning chances or less, 'won' at 90% or more */
+export function decidedOf(g, i) {
+  if (i < 1 || !g.plies[i - 1]) return null;
+  const p = g.plies[i - 1], w = wp(i === 1 ? g.start_eval : g.plies[i - 2].eval), mine = p.side === 'white' ? w : 100 - w;
+  return mine <= 10 ? { kind: 'lost', pct: Math.round(mine) } : mine >= 90 ? { kind: 'won', pct: Math.round(mine) } : null;
+}
+export function decidedText(d, mine) {
+  const who = mine ? 'You were' : 'Your opponent was', what = d.kind === 'lost' ? 'losing' : 'winning';
+  return `${who} already ${what} here (about ${d.pct}% winning chances). Grades barely move in positions like this, so a move that gives up material can still look fine. Check the evaluation instead.`;
+}
 export const gradePill = p => { const c = gradeOf(p); return `<span class="gpill" style="--gc:${c.c}"><b aria-hidden="true">${c.book ? '' : esc(c.b)}</b>${esc(c.n)}</span>`; };
 
 /* ---------- evaluation text ---------- */
