@@ -965,6 +965,50 @@ await test('a hanging-piece warning, an "already losing" caption, a phone headli
   eq(await page.locator('#moment .wpill').count(), 0, 'no pill on a move that hangs nothing');
 });
 
+/* ---------------- your opponent's mistake is labelled as theirs, and "no key moments" says whose ---------------- */
+await test("an opponent's blunder is labelled as theirs, with what your reply did, and an empty key-moment list says it is about your moves", async page => {
+  let j = -1, miss = false, reply = '';
+  await page.route(`**/g/${GAME.white}.json`, async route => {
+    const g = await (await route.fetch()).json();
+    for (const q of g.plies) { if (q.book) continue; q.cls = 'good'; q.miss = false; q.coach = { notes: [] }; }   // nothing of yours is a key moment, nothing of theirs is an error
+    j = g.plies.findIndex((q, i) => q.side !== g.me && !q.book && i > 6 && g.plies[i + 1] && g.plies[i + 1].side === g.me && !g.plies[i + 1].book);
+    g.plies[j].cls = 'blunder'; g.plies[j].loss = 30;
+    g.plies[j + 1].cls = miss ? 'mistake' : 'best'; g.plies[j + 1].miss = miss; g.plies[j + 1].loss = miss ? 12 : 0;
+    g.plies[j + 1].coach = { notes: [] }; if (miss) g.plies[j + 1].why = null;
+    reply = g.plies[j + 1].san;
+    await route.fulfill({ json: g });
+  });
+  await open(page, `?g=${GAME.white}`);
+  await page.locator('#tab-moves').click();
+  await page.locator(`#moves [data-ply="${j + 1}"]`).first().click();
+  const sub = await page.locator('#moment .sub').innerText();
+  eq(sub.split('·')[0].trim(), "Your opponent's blunder", 'the line under the move says whose blunder it is');
+  const note = await page.locator('#moment .oppnote').innerText();
+  eq(note, `Your reply ${reply} took advantage of it.`, 'and what your reply did with it');
+  eq((await page.locator('#moment .keys').innerText()).split('·')[0].trim(), 'No blunders or mistakes of yours', 'the empty key-moment list says it is about your moves');
+  // an ordinary opponent move is not called a blunder
+  await page.locator(`#moves [data-ply="${j - 1}"]`).first().click();
+  eq((await page.locator('#moment .sub').innerText()).split('·')[0].trim(), "Opponent's move", 'an ordinary opponent move keeps its plain label');
+  eq(await page.locator('#moment .oppnote').count(), 0, 'with no note about a reply');
+  // with the mistake chips off, the list does not claim you made none
+  await page.locator('[data-tab="moments"]').click();
+  await page.locator('[data-chip="blunder"]').click();
+  await page.locator('#tab-moves').click();
+  eq((await page.locator('#moment .keys').innerText()).split('·')[0].trim(), 'No key moments of yours', 'with a chip off it only says there are no key moments');
+  // a phone sees the same under the board
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator(`#moves [data-ply="${j + 1}"]`).first().click();
+  await page.waitForTimeout(200);
+  eq(await page.locator('#kstrip .ks-t b').innerText(), 'No key moments of yours', 'the strip under the board says whose key moments');
+  eq(await page.locator('#kstrip .ks-h').innerText(), "Your opponent's blunder, not yours", 'and that the blunder shown is the opponent\'s');
+  // a reply that did not use the mistake says so
+  miss = true;
+  await open(page, `?g=${GAME.white}`);
+  await page.locator('#tab-moves').click();
+  await page.locator(`#moves [data-ply="${j + 1}"]`).first().click();
+  ok((await page.locator('#moment .oppnote').innerText()).includes('did not take advantage of it'), 'a reply that missed it is said to have missed it');
+});
+
 /* ---------------- the page must not depend on Google Fonts to appear ---------------- */
 await test('a font stylesheet that never answers does not leave the page blank or white', async page => {
   await page.route(/fonts\.(googleapis|gstatic)\.com/, () => { /* never answers */ });

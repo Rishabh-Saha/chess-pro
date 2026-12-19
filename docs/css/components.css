@@ -171,6 +171,7 @@ kbd{font:500 11px var(--mono);padding:1px 6px;border:1px solid var(--border);bor
 .coach-body .txt.dim{color:var(--muted)}
 .wpill{display:inline-flex;align-items:center;gap:5px;margin-left:var(--s2);padding:3px 10px;border:1px solid var(--mistake);border-radius:var(--pill);color:var(--mistake);font-size:12px;font-weight:600;vertical-align:middle}
 .wpill b{display:inline-grid;place-items:center;width:14px;height:14px;border-radius:50%;background:var(--mistake);color:#17120A;font:700 10px/1 var(--mono)}
+.oppnote{margin-top:var(--s2);color:var(--best)}
 .decided{margin-top:var(--s3);padding-left:var(--s3);border-left:2px solid var(--border)}
 .tagchip.tactic{border-color:var(--fork);color:var(--fork)}
 .tagchip + .tagchip{margin-left:var(--s2)}

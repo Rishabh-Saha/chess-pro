@@ -62,6 +62,16 @@ export function hero() {
 }
 
 /* ---------- coaching panel ---------- */
+/* a mistake made by your opponent is not one of yours: say so, and say whether your reply made use of it */
+const theirError = p => (p.side !== S.G.me && BAD.includes(p.cls) ? p.cls : null);
+function replyNote(p) {
+  const nx = S.G.plies[S.ply];
+  if (!theirError(p) || !nx || nx.side !== S.G.me) return '';
+  if (nx.miss) return `Your reply ${nx.san} did not take advantage of it.`;
+  return ['brilliant', 'great', 'best', 'excellent'].includes(nx.cls) ? `Your reply ${nx.san} took advantage of it.` : '';
+}
+/* what to say when none of your moves is a key moment: only claim "no mistakes" if the mistake chips are on */
+const noKeys = () => (S.filt.has('blunder') && S.filt.has('mistake') ? 'No blunders or mistakes of yours' : 'No key moments of yours');
 const stat = (l, v, c) => `<div class="kv"><span>${l}</span><b${c ? ` style="color:${c}"` : ''}>${v}</b></div>`;
 export function coach() {
   const g = S.G, box = $('moment'), ks = keys(), n = g.plies.length;
@@ -75,7 +85,8 @@ export function coach() {
   } else {
     const p = g.plies[S.ply - 1], c = gradeOf(p), mine = p.side === g.me, co = p.coach || {}, notes = co.notes && co.notes.length ? co.notes : null, lk = locked();
     color = c.c; eyebrow = idx >= 0 ? `Key moment <b>${idx + 1} of ${ks.length}</b>` : `Move <b>${S.ply} of ${n}</b>`;
-    body = `<div class="mv-row"><span class="mv-san">${esc(label(p, S.ply))}</span>${gradePill(p)}${warnPill(p)}</div><small class="sub">${mine ? 'Your move' : "Opponent's move"}${p.spent != null ? ` · ${Math.round(p.spent)}s` : ''}</small>`;
+    body = `<div class="mv-row"><span class="mv-san">${esc(label(p, S.ply))}</span>${gradePill(p)}${warnPill(p)}</div><small class="sub">${mine ? 'Your move' : theirError(p) ? `Your opponent's ${theirError(p)}` : "Opponent's move"}${p.spent != null ? ` · ${Math.round(p.spent)}s` : ''}</small>`;
+    if (replyNote(p)) body += `<p class="txt oppnote">${esc(replyNote(p))}</p>`;
     if (c.book) body += `<p class="txt">Part of opening theory: <b>${esc(p.book_name || oi.name || 'the opening')}</b>.</p>`;
     else if (p.loss >= 0.1) body += `<div class="kvs">${stat('Win probability lost', `−${p.loss.toFixed(1)} points`, c.c)}${stat('Evaluation', `${sideEval(U.evBefore(g, S.ply))} → ${sideEval(p.eval)}`)}</div>`;
     if (lk) {
@@ -105,13 +116,14 @@ export function coach() {
   box.style.setProperty('--gc', color);
   box.innerHTML = `<div class="coach-h"><span class="eyebrow">${eyebrow}</span>${modes}</div><div class="coach-body">${body}</div>
     <div class="coach-f"><button type="button" class="btn" data-k="prev" ${prev ? '' : 'disabled'}>${ICON.left}Previous</button><button type="button" class="btn pri" data-k="next" ${next ? '' : 'disabled'}>Next key moment${ICON.right}</button></div>
-    <div class="keys">${ks.length ? `${ks.length} key moment${ks.length > 1 ? 's' : ''} in this game` : 'No key moments with these filters'} · <kbd>N</kbd> next · <kbd>P</kbd> previous</div>`;
+    <div class="keys">${ks.length ? `${ks.length} key moment${ks.length > 1 ? 's' : ''} of yours in this game` : noKeys()} · <kbd>N</kbd> next · <kbd>P</kbd> previous</div>`;
   strip(prev, next, idx, ks.length);
 }
 /* one short line under the move on a phone, where the explanation card is below the fold: what matters most about this move */
 function headline(p) {
   const w = warnOf(p), mine = p.side === S.G.me, d = decidedOf(S.G, S.ply);
   const t = w ? [`Leaves ${mine ? 'your' : 'their'} ${w.piece} on ${w.sq} hanging`, 'warn'] : isFork(p) ? ['A fork: it wins material', 'fork']
+    : theirError(p) ? [`Your opponent's ${theirError(p)}, not yours`, 'opp']
     : d && !(p.book) ? [mine ? (d.kind === 'lost' ? 'Already losing here' : 'Already winning here') : (d.kind === 'lost' ? 'They were already losing' : 'They were already winning'), 'dim'] : null;
   return t ? `<small class="ks-h ${t[1]}">${esc(t[0])}</small>` : '';
 }
@@ -121,7 +133,7 @@ const castling = san => (/^O-O/.test(san) ? ` ${san === 'O-O' ? 'O-O is castling
 function strip(prev, next, idx, total) {
   const g = S.G, p = S.ply > 0 ? g.plies[S.ply - 1] : null;
   $('kstrip').innerHTML = `<button type="button" class="btn icon" data-k="prev" aria-label="Previous key moment" ${prev ? '' : 'disabled'}>${ICON.left}</button>
-    <div class="ks-t">${idx >= 0 ? `<b>Key moment ${idx + 1} of ${total}</b>` : `<b>${total ? total + ' key moment' + (total > 1 ? 's' : '') : 'No key moments'}</b>`}<span>${p ? esc(label(p, S.ply)) + ' ' + esc(gradeOf(p).b || '') : 'Start'}</span>${p ? headline(p) : ''}</div>
+    <div class="ks-t">${idx >= 0 ? `<b>Key moment ${idx + 1} of ${total}</b>` : `<b>${total ? total + ' key moment' + (total > 1 ? 's' : '') + ' of yours' : noKeys()}</b>`}<span>${p ? esc(label(p, S.ply)) + ' ' + esc(gradeOf(p).b || '') : 'Start'}</span>${p ? headline(p) : ''}</div>
     <button type="button" class="btn icon" data-k="next" aria-label="Next key moment" ${next ? '' : 'disabled'}>${ICON.right}</button>`;
 }
 

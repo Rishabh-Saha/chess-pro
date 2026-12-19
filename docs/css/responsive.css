@@ -59,7 +59,7 @@
   .nav button.aux{flex:0 0 var(--tap);margin-left:0}
   .kstrip{display:grid;grid-template-columns:var(--tap) minmax(0,1fr) var(--tap);gap:var(--s2);align-items:center}
   .ks-t{display:flex;flex-direction:column;align-items:center;min-width:0;text-align:center;line-height:1.3}
-  .ks-h{font-size:12px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ks-h.warn{color:var(--mistake)}.ks-h.fork{color:var(--fork)}
+  .ks-h{font-size:12px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ks-h.warn{color:var(--mistake)}.ks-h.fork{color:var(--fork)}.ks-h.opp{color:var(--best)}
   .ks-t b{font-size:13px}.ks-t span{color:var(--muted);font:500 12.5px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
   .coach-body{max-height:none;min-height:0}
   .coach-f,.keys{display:none}
