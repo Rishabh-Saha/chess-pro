@@ -92,6 +92,9 @@
   .orow .on{grid-area:n}.orow .c[data-l="Games"]{grid-area:g}.orow .c[data-l="Score"]{grid-area:s}.orow .ic{grid-area:i}.orow .c.bar{grid-area:w;flex-direction:row;align-items:center;gap:var(--s3)}.orow .c.bar .wld{flex:1}
   .orow .c[data-l="Accuracy"],.orow .c[data-l="Move 10"]{display:none}
   .devs{grid-template-columns:1fr}.dev{grid-template-columns:96px minmax(0,1fr)}
+  .nbrow>summary{grid-template-columns:minmax(0,1fr) auto 20px;grid-template-areas:"n t i" "w w w";row-gap:var(--s2)}
+  .nbrow .on{grid-area:n}.nbrow .nbtag{grid-area:t}.nbrow .ic{grid-area:i}.nbrow .c.bar{grid-area:w;flex-direction:row;align-items:center;gap:var(--s3)}.nbrow .c.bar .wld{flex:1}.nbrow .c[data-l="Score"]{display:none}
+  .nbt th,.nbt td{padding:4px 3px}.nbt th:first-child,.nbt td:first-child{width:30%}
   .stats3 b{font-size:20px}
 
   .ph{gap:var(--s2)}.ph h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}   /* the page title stays for screen readers; the board moves up */

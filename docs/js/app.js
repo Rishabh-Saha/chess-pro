@@ -7,7 +7,7 @@ import { renderGames, openGames, closeGames, initGames } from './games.js';
 import { initTimeline } from './charts.js';
 import * as P from './practice.js';
 import { patterns, setWindow } from './patterns.js';
-import { openings, setColour, setSort } from './openings.js';
+import { openings, setColour, setSort, setOTab } from './openings.js';
 
 const VIEWS = ['review', 'patterns', 'openings', 'practice'];
 const narrow = () => matchMedia('(max-width:1099px)').matches;
@@ -98,7 +98,7 @@ function aboutFill() {
 }
 
 /* ---------- one click handler for the whole app ---------- */
-const SEL = '[data-bset],[data-g],[data-ply],[data-chip],[data-tile],[data-go],a[data-view],button[data-view],[data-tc],[data-tcd],[data-k],[data-mode],[data-tab],[data-report],[data-games-open],[data-notice],[data-gres],[data-gcol],[data-pw],[data-ocol],[data-osort],[data-practise],[data-plen],[data-pmode],[data-retry],[data-info],' +
+const SEL = '[data-bset],[data-g],[data-ply],[data-chip],[data-tile],[data-go],a[data-view],button[data-view],[data-tc],[data-tcd],[data-k],[data-mode],[data-tab],[data-report],[data-games-open],[data-notice],[data-gres],[data-gcol],[data-pw],[data-ocol],[data-otab],[data-osort],[data-practise],[data-plen],[data-pmode],[data-retry],[data-info],' +
   '#tcbtn,#games-close,#scrim,#b-start,#b-prev,#b-next,#b-end,#b-flip,#k-try,#k-reveal,#pz-hint,#pz-show,#pz-exit,#pr-next,#pr-hint,#pr-show,#pr-skip,#sp-check,#sp-none,#sp-show,#sp-next,#sp-reset,#ps-review,#ps-again';
 document.addEventListener('click', e => {
   if (!S.IDX) return;
@@ -130,6 +130,7 @@ document.addEventListener('click', e => {
   else if (d.notice === 'open') { const id = waiting && waiting.id; stopWaiting(); if (id) openPublished(id); }
   else if (d.notice === 'close') stopWaiting();
   else if (d.ocol) { setColour(d.ocol); openings(); }
+  else if (d.otab) { setOTab(d.otab); openings(); }
   else if (d.osort) { setSort(d.osort); openings(); }
   else if (t.id === 'k-try') R.startPuzzle();
   else if (t.id === 'k-reveal') R.reveal();
@@ -182,8 +183,8 @@ function boot() {
   $('moment').innerHTML = skeleton; $('review').classList.add('loading');
   import('../vendor/chess.js').then(m => { S.ChessJS = m.Chess; if (S.G && S.puz) R.drawBoard({ anim: false }); if (S.view === 'practice') P.redraw(); }).catch(() => {});
   const tl = $('tlcard'), mq = matchMedia('(max-width:820px)'); const fold = () => { tl.open = !mq.matches; }; fold(); mq.addEventListener('change', fold);
-  Promise.all([getJson('index.json'), getJson('lessons.json').catch(() => ({})), getJson('signals.json').catch(() => null)]).then(([d, les, sig]) => {
-    S.IDX = d; S.LES = les; S.SIG = sig; S.list = d.games; $('user').textContent = d.user; $('user').href = 'https://www.chess.com/member/' + encodeURIComponent(d.user);
+  Promise.all([getJson('index.json'), getJson('lessons.json').catch(() => ({})), getJson('signals.json').catch(() => null), getJson('notebook.json').catch(() => null)]).then(([d, les, sig, nb]) => {
+    S.IDX = d; S.LES = les; S.SIG = sig; S.NB = nb; S.list = d.games; $('user').textContent = d.user; $('user').href = 'https://www.chess.com/member/' + encodeURIComponent(d.user);
     const q = new URLSearchParams(location.search), want = q.get('g'), v = q.get('view'), known = !!(want && summary(want)), first = known ? want : (S.list[0] && S.list[0].id);
     document.querySelectorAll('[data-tc]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tc === 'all'));
     if (first) R.selectGame(first); else R.showEmpty();

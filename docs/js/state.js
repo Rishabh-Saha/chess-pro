@@ -1,6 +1,6 @@
 /* One shared, mutable state object. Every module reads and writes it, so the pages stay in step. */
 export const S = {
-  IDX: null, LES: {}, SIG: null,       // index.json, lessons.json, signals.json
+  IDX: null, LES: {}, SIG: null, NB: null,   // index.json, lessons.json, signals.json, notebook.json
   list: [], tcf: 'all',                // games for the chosen time control
   gid: null, G: null, ply: 0, flip: false,
   puz: null,                           // "find the better move" exercise on the review board

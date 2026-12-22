@@ -69,6 +69,11 @@ jobs:
         # It must never stop the reviews from being committed: if it fails, the previous signals.json stays.
         run: python signals.py --out docs || echo "::warning::signals.py failed; the previous signals.json is kept"
 
+      - name: Update the opening notebook
+        if: steps.gate.outputs.go == 'true'
+        # Like the signals: it must never stop the reviews from being committed. If it fails, the previous notebook.json stays.
+        run: python notebook.py --out docs || echo "::warning::notebook.py failed; the previous notebook.json is kept"
+
       - name: Commit updated reviews
         if: steps.gate.outputs.go == 'true'
         run: |

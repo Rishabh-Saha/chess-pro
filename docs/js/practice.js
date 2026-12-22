@@ -19,12 +19,15 @@ const focusOk = (p, f) => {
   if (f.startsWith('tag:')) return p.tag === f.slice(4);          // a recurring-mistake habit from the Patterns page
   const t = (S.SIG && S.SIG.tags[p.id]) || []; return f === 'signals' ? t.some(k => dangerKeys().includes(k)) : t.includes(f);
 };
+/* positions from your repeated opening choices (notebook.py), for the chosen time control */
+const drillsOf = ids => { const st = S.NB && S.NB.sets && S.NB.sets[S.tcf]; return st ? st.drills.filter(p => ids.has(p.g)) : []; };
 export function pqueue() {
-  const st = pstore(), now = Date.now(), ids = new Set(S.list.map(s => s.id)), all = S.IDX.puzzles.filter(p => ids.has(p.g));
+  const st = pstore(), now = Date.now(), ids = new Set(S.list.map(s => s.id)), all = S.IDX.puzzles.filter(p => ids.has(p.g)), dr = drillsOf(ids);
   if (PFOCUS === null) PFOCUS = all.filter(p => focusOk(p, 'signals')).length >= 5 ? 'signals' : 'all';
+  else if (PFOCUS === 'opening') { if (!dr.length) PFOCUS = 'all'; }
   else if (PFOCUS !== 'all' && !all.some(p => focusOk(p, PFOCUS))) PFOCUS = 'all';   // e.g. a habit that only exists in Rapid, after switching to Blitz
-  const ps = all.filter(p => focusOk(p, PFOCUS));
-  return { st, ps, all, due: ps.filter(p => st[p.id] && st[p.id].due <= now).sort((a, b) => st[a.id].due - st[b.id].due), fresh: ps.filter(p => !st[p.id]) };
+  const ps = PFOCUS === 'opening' ? dr : all.filter(p => focusOk(p, PFOCUS));
+  return { st, ps, all, dr, due: ps.filter(p => st[p.id] && st[p.id].due <= now).sort((a, b) => st[a.id].due - st[b.id].due), fresh: ps.filter(p => !st[p.id]) };
 }
 const hsh = t => { let h = 2166136261; for (const c of t) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 function squeue() {
@@ -41,9 +44,9 @@ function precord(p, ok) {
 /* ---------- page shell ---------- */
 function focusOpts(q) {
   if (PMODE !== 'find') return '';
-  const n = f => q.all.filter(p => focusOk(p, f)).length, sg = S.SIG ? S.SIG.signals : {};
+  const n = f => (f === 'opening' ? q.dr.length : q.all.filter(p => focusOk(p, f)).length), sg = S.SIG ? S.SIG.signals : {};
   const tags = [...new Set(q.all.map(p => p.tag).filter(t => t && S.LES[t]))].map(t => ['tag:' + t, S.LES[t][0]]);
-  const opts = [['all', 'All positions'], ['signals', 'Your danger signals']].concat(Object.keys(sg).filter(k => ['danger', 'maybe'].includes(sg[k].verdict)).map(k => [k, sigL(k)[0]]), tags).filter(([f]) => f === 'all' || n(f) > 0);
+  const opts = [['all', 'All positions'], ['signals', 'Your danger signals'], ['opening', 'Opening decisions']].concat(Object.keys(sg).filter(k => ['danger', 'maybe'].includes(sg[k].verdict)).map(k => [k, sigL(k)[0]]), tags).filter(([f]) => f === 'all' || n(f) > 0);
   return `<label class="fld">Focus<select id="pfocus">${opts.map(([f, l]) => `<option value="${f}" ${f === PFOCUS ? 'selected' : ''}>${esc(l)} (${n(f)})</option>`).join('')}</select></label>`;
 }
 function shell() {

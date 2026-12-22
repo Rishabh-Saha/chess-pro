@@ -2,11 +2,14 @@
 import { S } from './state.js';
 import * as U from './util.js';
 import { miniBoard } from './charts.js';
+import { notebook, fixesOf } from './notebook.js';
 const { $, esc, ICON, outcome, opp, accOf, evalText, pct, fmtLine, plyLabel, timeLabel } = U;
 
 let OC = 'white';                 // colour being looked at
+let OT = 'overview';              // 'overview' (the tables) or 'notebook' (what your games say)
 let OS = { key: 'n', dir: -1 };   // sort order
 export const setColour = c => { OC = c; };
+export const setOTab = t => { OT = t; };
 export const setSort = k => { OS = OS.key === k ? { key: k, dir: -OS.dir } : { key: k, dir: -1 }; };
 
 function group(arr, key) {
@@ -27,6 +30,13 @@ const sortHead = () => { const b = (k, l) => `<button type="button" data-osort="
 
 export function openings() {
   const games = S.list.filter(s => s.me === OC), all = S.list, white = OC === 'white';
+  const nbFix = S.NB ? fixesOf(OC).length : 0;
+  const tabs = `<div class="seg lg" role="tablist" aria-label="Openings view"><button type="button" role="tab" data-otab="overview" aria-selected="${OT === 'overview'}">Overview</button><button type="button" role="tab" data-otab="notebook" aria-selected="${OT === 'notebook'}">Notebook${nbFix ? `<em class="bdg" title="Repeated opening mistakes">${nbFix}</em>` : ''}</button></div>`;
+  if (OT === 'notebook') {
+    $('openings').innerHTML = `<header class="phead"><h1>Openings</h1><p class="lead">What your own games say about the openings you play and the ones you meet, and the positions where you keep making the same costly move.</p></header>${tabs}
+      <div class="seg lg" role="tablist" aria-label="Colour"><button type="button" role="tab" data-ocol="white" aria-selected="${white}">As White</button><button type="button" role="tab" data-ocol="black" aria-selected="${!white}">As Black</button></div>${notebook(OC)}`;
+    return;
+  }
   const fam = group(games, s => (s.opening_info && s.opening_info.family) || s.opening || 'Unknown');
   const first = white ? group(games, s => s.start && s.start[0] && '1.' + s.start[0]) : group(games, s => s.start && s.start.length > 1 && `1.${s.start[0]} ${s.start[1]}`);
   const top = fam.slice().sort((a, b) => b.n - a.n)[0];
@@ -38,7 +48,7 @@ export function openings() {
       <p>After <span class="san">${esc(fmtLine(oi.line || [])) || 'the start'}</span> you played <span class="san">${esc(plyLabel(oi.exit, oi.san))}</span>${o.n > 1 ? ` in ${o.n} games` : ''}.</p>
       <p class="note">${esc(oi.name)}. ${alts ? `Book moves here: ${alts}.` : ''} ${oi.best === oi.san ? 'Your move was also the engine’s top choice.' : (oi.best_book ? '' : `The engine preferred ${esc(oi.best)}.`)} ${avg < 2 ? 'By the engine it cost you almost nothing.' : `It cost ${avg.toFixed(1)} win-chance points${o.n > 1 ? ' on average' : ''}.`}</p>
       <button type="button" class="btn sm" data-go="${esc(s.id)},${oi.exit}">Review position</button></div></article>`; };
-  $('openings').innerHTML = `<header class="phead"><h1>Openings</h1><p class="lead">From ${all.length} games. On average your games leave opening theory around move ${avgExit}; you were the one to leave it first in ${mine.length} of ${exits.length}. Book moves come from the Lichess openings list, so “theory” means named opening lines, not a full database.</p></header>
+  $('openings').innerHTML = `<header class="phead"><h1>Openings</h1><p class="lead">From ${all.length} games. On average your games leave opening theory around move ${avgExit}; you were the one to leave it first in ${mine.length} of ${exits.length}. Book moves come from the Lichess openings list, so “theory” means named opening lines, not a full database.</p></header>${tabs}
     <div class="seg lg" role="tablist" aria-label="Colour"><button type="button" role="tab" data-ocol="white" aria-selected="${white}">As White</button><button type="button" role="tab" data-ocol="black" aria-selected="${!white}">As Black</button></div>
     ${top ? `<section class="card pad most"><div class="eyebrow">Most played as ${white ? 'White' : 'Black'}</div><h2>${esc(top.k)}</h2><div class="stats3"><div><b>${top.n}</b><span>Games</span></div><div><b>${pct(top.W + top.D / 2, top.n)}%</b><span>Score</span></div><div><b>${top.accA == null ? '–' : top.accA.toFixed(1) + '%'}</b><span>Accuracy</span></div></div></section>` : `<section class="card pad"><p class="none">No games as ${white ? 'White' : 'Black'} for this time control.</p></section>`}
     ${fam.length ? `<section class="card pad"><h2>Opening performance</h2>${sortHead()}<ul class="olist">${sorted(fam).slice(0, 14).map(o => orow(o, esc(o.k))).join('')}</ul><p class="note">Score counts a draw as half a win. Move 10 is the engine’s evaluation after move 10, from your side (+ is good for you). Tap a row to open its games.</p></section>

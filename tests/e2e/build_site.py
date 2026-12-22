@@ -9,7 +9,7 @@ import copy, glob, json, os, shutil, sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 sys.path.insert(0, ROOT)
-import coach, signals
+import coach, notebook, signals
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import siteguard
@@ -49,4 +49,5 @@ with open(os.path.join(out, "index.json"), "w", encoding="utf-8") as fh:
 with open(os.path.join(out, "lessons.json"), "w", encoding="utf-8") as fh:
     json.dump({k: list(v) for k, v in coach.LESSONS.items()}, fh)
 signals.main(["--out", out])
+notebook.main(["--out", out])
 print(f"site with {len(games)} games, {len(index['puzzles'])} puzzles in {out}")

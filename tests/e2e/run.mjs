@@ -1009,6 +1009,115 @@ await test("an opponent's blunder is labelled as theirs, with what your reply di
   ok((await page.locator('#moment .oppnote').innerText()).includes('did not take advantage of it'), 'a reply that missed it is said to have missed it');
 });
 
+/* ---------------- the opening notebook (notebook.json): fixes, lines, practice ---------------- */
+const NB_FEN = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';      // after 1.e4 e5, White to move
+const nbSet = (gid, gidBlack, { fixes = true } = {}) => {
+  const spot = { id: 't1', kind: 'fix', colour: 'white', family: 'Test Opening', fen: NB_FEN, ply: 3, line: ['e4', 'e5'], n: 4, cost: 21, main: 'f2f4', ex: { id: gid, ply: 3 },
+    best: { san: 'Nf3', uci: 'g1f3', book: true, name: "King's Pawn Game" },
+    moves: [{ san: 'f4', uci: 'f2f4', n: 3, avg_loss: 7.0, cls: 'inaccuracy', W: 1, D: 0, L: 2, best: false, book: false, games: [] }, { san: 'Nf3', uci: 'g1f3', n: 1, avg_loss: 0, cls: 'best', W: 1, D: 0, L: 0, best: true, book: true, games: [] }] };
+  const line = (id, colour, family, g, status, extra = {}) => Object.assign({ id: `${colour}|${family}`, colour, family, n: g.length, W: 1, D: 0, L: 2, score: 0.333, status, acc: 70, ev10: 0, var: [[family, 3, 1, 0, 2], ['Test Opening: Side Line', 1, 0, 0, 1]], typical: ['e4', 'e5', 'f4'],
+    left_me: 3, left_n: 3, early: 1, later: 1, lost_pts: 21, games: g, spots: [],
+    learn: [{ k: 'record', t: '3 games: 1 won, 0 drawn, 2 lost (33%), against 58% as White overall.' }, { k: 'fix', t: 'After 1.e4 e5 you played 2.f4 in 3 of your 4 games here.' }] }, extra);
+  return { n: 3, overall: { white: 0.58, black: 0.5 }, fixes: fixes ? ['t1'] : [], spots: fixes ? [spot] : [],
+    drills: fixes ? [{ id: 'nb-t1', g: gid, ply: 3, fen: NB_FEN, last: 'e7e5', best: 'g1f3', san: 'Nf3', alts: ['g1f3'], line: ['Nf3', 'Nc6'], played: 'f4', cls: 'inaccuracy', tag: 'opening', note: 'After 1.e4 e5 you played 2.f4 in 3 of your 4 games here.', date: '2026-12-01 10:00:00', opp: 'Someone', src: 'opening', n: 4 }] : [],
+    lines: [line('a', 'white', 'Test Opening', [gid], 'work', { spots: fixes ? ['t1'] : [] }), line('b', 'white', 'Rare Opening', [], 'few', { n: 1, W: 1, L: 0, score: 1, var: [['Rare Opening', 1, 1, 0, 0]], learn: [], games: [] }),
+      line('c', 'black', 'Black Test', [gidBlack], 'ok', { learn: [{ k: 'record', t: '3 games: 1 won.' }] })] };
+};
+const withNotebook = (sets, status = 200) => page => page.route('**/notebook.json', r => (sets === null ? r.fulfill({ status }) : r.fulfill({ json: { v: 1, user: 'BongVoyage', sets } })));
+const openNb = async page => { await open(page, '?view=openings'); await page.waitForSelector('[data-otab="notebook"]'); await page.locator('[data-otab="notebook"]').click(); };
+await test('opening notebook: a tab with a badge, the biggest fixes with their numbers, and openings with what the games say', async page => {
+  await withNotebook({ all: nbSet(GAME.white, GAME.blitz), rapid: nbSet(GAME.white, GAME.blitz, { fixes: false }) })(page);
+  await open(page, '?view=openings');
+  await page.waitForSelector('[data-otab="notebook"]');
+  eq(await page.locator('[data-otab="notebook"] .bdg').innerText(), '1', 'the tab says there is one fix');
+  eq(await page.locator('[data-otab="overview"][aria-selected="true"]').count(), 1, 'the overview stays the default');
+  await page.locator('[data-otab="notebook"]').click();
+  const top = await page.locator('.nb-top').innerText();
+  ok(top.includes('Your biggest opening fixes'), 'the fixes section');
+  ok(/After\s+1\.e4 e5\s+you played\s+2\.f4\s+in 3 of your 4 games/.test(top.replace(/\s+/g, ' ')), 'the fix says what you played and how often: ' + top.slice(0, 400).replace(/\s+/g, ' '));
+  ok(top.includes('about 7.0 win-chance points') && top.includes('2.Nf3') && top.includes('a book move'), 'its cost and the engine’s choice');
+  const rows = await page.locator('.nbrow').allInnerTexts();
+  eq(rows.length, 2, 'only the openings you play as White');
+  ok(/Test Opening/.test(rows[0]) && /Needs work/.test(rows[0]), 'the line that needs work comes first: ' + rows[0].replace(/\s+/g, ' '));
+  ok(/Rare Opening/.test(rows[1]) && /Few games/.test(rows[1]), 'and a line with one game says so');
+  await page.locator('.nbrow > summary').first().click();
+  const body = await page.locator('.nbrow').first().innerText();
+  ok(body.includes('3 games: 1 won, 0 drawn, 2 lost (33%)'), 'the sentences from your games');
+  eq(await page.locator('.nbrow').first().locator('.nb-learn li.k-fix').count(), 0, 'the repeated move is shown as a card, not repeated as a sentence');
+  eq(await page.locator('.nbrow').first().locator('.nbspot').count(), 1, 'with its card inside');
+  eq(await page.locator('.nbrow').first().locator('.nbt tbody tr').count(), 2, 'and the moves you tried, with the engine’s choice');
+  await page.locator('[data-ocol="black"]').click();
+  eq(await page.locator('.nbrow').count(), 1, 'As Black shows the black openings');
+  ok((await page.locator('.nbrow').first().innerText()).includes('Black Test'), 'and only those');
+  eq(await page.locator('[data-otab="notebook"] .bdg').count(), 0, 'no badge when there is no fix as Black');
+});
+await test('opening notebook: "Review position" opens the game at that move', async page => {
+  await withNotebook({ all: nbSet(GAME.white, GAME.blitz) })(page);
+  await openNb(page);
+  await page.locator('.nb-top [data-go]').first().click();
+  await page.waitForFunction(id => location.search.includes('g=' + id), GAME.white);
+  const g = JSON.parse(fs.readFileSync(path.join(SITE, 'g', GAME.white + '.json'), 'utf8'));
+  eq((await page.locator('#moment .mv-san').innerText()).trim(), `${Math.ceil(3 / 2)}. ${g.plies[2].san}`, 'the board is at ply 3 of that game');
+});
+await test('opening notebook: "Practise" opens the opening decisions, which can be solved and are remembered', async page => {
+  await withNotebook({ all: nbSet(GAME.white, GAME.blitz) })(page);
+  await openNb(page);
+  await page.locator('.nb-top [data-practise="opening"]').last().click();
+  await page.waitForSelector('#practice:not([hidden]) #pboard.movable');
+  eq(await page.locator('#pfocus').inputValue(), 'opening', 'the focus is the opening decisions');
+  ok((await page.locator('#pfocus option:checked').textContent()).includes('Opening decisions (1)'), 'with its count');
+  eq(await page.locator('#pboard').getAttribute('data-fen'), NB_FEN, 'the board shows the position from your games');
+  await click(page, '#pboard', 'f2'); await click(page, '#pboard', 'f4');       // the move you keep playing
+  await page.waitForSelector('.pzmsg.no');
+  await page.waitForTimeout(800);
+  await click(page, '#pboard', 'g1'); await click(page, '#pboard', 'f3');       // the engine's choice
+  await page.waitForSelector('.pzmsg.ok');
+  ok((await page.locator('.pzmsg.ok').innerText()).includes('Correct'), 'the engine’s choice is accepted');
+  eq(Object.keys(await store(page)).includes('nb-t1'), true, 'and the result is saved with the other positions');
+});
+await test('opening notebook: each time control has its own notebook, and none says so', async page => {
+  await withNotebook({ all: nbSet(GAME.white, GAME.blitz), rapid: nbSet(GAME.white, GAME.blitz, { fixes: false }) })(page);
+  await openNb(page);
+  await setTc(page, 'rapid');
+  await page.waitForFunction(() => !document.querySelector('.nb-top .nbspot'));
+  ok((await page.locator('.nb-top').innerText()).includes('No opening position has repeated'), 'Rapid has no costly repeated position');
+  eq(await page.locator('[data-otab="notebook"] .bdg').count(), 0, 'and no badge');
+  await setTc(page, 'blitz');
+  await page.waitForFunction(() => document.querySelector('#openings').innerText.includes('no games for this time control'));
+  await setTc(page, 'all');
+  await page.waitForSelector('.nb-top .nbspot');
+});
+await test('opening notebook: without notebook.json the tab says so, and nothing else breaks', async page => {
+  await withNotebook(null, 404)(page);
+  await openNb(page);
+  ok((await page.locator('#openings').innerText()).includes('not available yet'), 'the tab explains it');
+  eq(await page.locator('[data-otab="notebook"] .bdg').count(), 0, 'no badge');
+  await page.locator('[data-otab="overview"]').click();
+  await page.waitForSelector('#openings .olist');
+  await goView(page, 'practice'); await page.waitForSelector('#practice:not([hidden]) #pboard');
+  eq(await page.locator('#pfocus option[value="opening"]').count(), 0, 'and practice has no opening focus');
+}, { expectErrors: true });
+await test('opening notebook (phone): no sideways scroll and a row opens', async page => {
+  await withNotebook({ all: nbSet(GAME.white, GAME.blitz) })(page);
+  await open(page, '?view=openings');
+  await page.waitForSelector('[data-otab="notebook"]');
+  await page.locator('[data-otab="notebook"]').click();
+  await page.locator('.nbrow > summary').first().click();
+  await page.waitForSelector('.nbrow[open] .nbspot');
+  eq(await overflow(page) <= 0, true, 'no horizontal overflow with a row open');
+  ok(await page.locator('.nbrow[open] .nbt').isVisible(), 'the table of moves is visible');
+  const t = await page.locator('.nbrow[open] .nbt').boundingBox(), c = await page.locator('.nbrow[open] .nbspot').boundingBox();
+  ok(t.x + t.width <= c.x + c.width + 1, 'the table stays inside its card');
+}, { viewport: { width: 390, height: 844 } });
+await test('opening notebook: the notebook built from the saved reviews renders', async page => {
+  await open(page, '?view=openings');
+  await page.waitForSelector('[data-otab="notebook"]');
+  await page.locator('[data-otab="notebook"]').click();
+  ok((await page.locator('#openings').innerText()).includes('Openings you meet as White'), 'the section for the openings you play');
+  await page.locator('[data-ocol="black"]').click();
+  ok((await page.locator('#openings').innerText()).includes('Openings you meet as Black'), 'and as Black');
+});
+
 /* ---------------- the page must not depend on Google Fonts to appear ---------------- */
 await test('a font stylesheet that never answers does not leave the page blank or white', async page => {
   await page.route(/fonts\.(googleapis|gstatic)\.com/, () => { /* never answers */ });

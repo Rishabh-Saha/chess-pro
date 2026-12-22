@@ -21,6 +21,8 @@ flowchart TB
   IJ["docs/index.json<br/>docs/lessons.json"]
   SG["signals.py<br/>danger-signal model"]
   SJ["docs/signals.json"]
+  NB["notebook.py<br/>repeated opening positions,<br/>lines and learnings"]
+  NJ["docs/notebook.json"]
 
   NF["notify.py"]
   NT["ntfy.sh"]
@@ -38,6 +40,8 @@ flowchart TB
   CO --> IJ
   GJ --> SG
   SG --> SJ
+  GJ --> NB
+  NB --> NJ
   IJ --> NF
   NF --> NT
   NT --> PH
@@ -64,6 +68,7 @@ Blue boxes run inside the GitHub Actions job (`refresh.yml`, every 15 minutes, n
 | `review.py` | Fetches up to 200 rapid and blitz games (Chess.com API, newest first) and runs Stockfish on every move: depth 14 with the top two moves, then a depth-18 re-check with the top three whenever a move looks like a mistake. Stores evals, 14-move engine lines, clocks and time per move, one file per game. Reuses a saved review only if it is the current `VERSION` and was analysed at least as deeply as requested; it checks every game before writing anything and never deletes reviews it did not replace (see "Saved reviews are protected" below). |
 | `coach.py` | Works only from the stored engine lines, so it needs no engine and re-runs on every game every refresh. Grades moves with Lichess's formulas, writes a note for every move, finds the tactic behind each mistake, builds the game summary and comment, and creates the practice puzzles. |
 | `signals.py` | Fits the "danger signals" model on the stored games and writes `docs/signals.json`, including the spot-the-danger positions. Keeps a month-by-month history as old games roll out of the latest 200. With too little data, or if fitting fails, it writes a valid file that says so instead of crashing. |
+| `notebook.py` | Builds the opening notebook from the stored games and writes `docs/notebook.json`: your record against each opening you play or meet, the positions in your first 12 moves that you reached more than once (with the move you keep choosing, what the engine preferred and what it cost), a few plain sentences per opening, and the costly positions as practice drills. Needs no engine. |
 | `ensure_pages.py` | After every refresh, waits for the GitHub Pages deployment of the latest commit and re-runs it if it failed (up to twice). A Pages deployment sometimes fails on GitHub's side, and no later run would retry it, because later runs find nothing new to commit. Needs the workflow's `actions: write` permission; never fails the run. |
 | `notify.py` | Compares `index.json` before and after the run and sends one ntfy push per new game: up to three per run, plus one summary message if there are more. It first waits (up to 7 minutes) until the published site lists those games, because GitHub Pages deploys a minute or so after the push, and a tap on an earlier notification would open a site without the game. |
 | `build_book.py` | Builds `data/book.json` from the Lichess chess-openings dataset. Run by hand when you want a newer list. |
@@ -72,7 +77,7 @@ Blue boxes run inside the GitHub Actions job (`refresh.yml`, every 15 minutes, n
 | `docs/vendor/chess.js` | [chess.js](https://github.com/jhlywa/chess.js) (BSD-2-Clause), used for legal moves on the practice and retry boards. |
 | `.github/workflows/refresh.yml` | The schedule, the quiet hours, and the steps below. |
 | `.github/workflows/tests.yml` | The quick checks (Python and browser tests, no Stockfish): on pull requests and on pushes that change code, tests or the page. |
-| `tests/` | Unit tests for `review.py`, `coach.py`, `signals.py`, `notify.py` and `ensure_pages.py`; `tests/fixtures/` holds three saved reviews they run on; `tests/e2e/` holds the Playwright browser tests. |
+| `tests/` | Unit tests for `review.py`, `coach.py`, `signals.py`, `notebook.py`, `notify.py` and `ensure_pages.py`; `tests/fixtures/` holds three saved reviews they run on; `tests/e2e/` holds the Playwright browser tests. |
 
 ## What one refresh run does
 
@@ -83,7 +88,7 @@ flowchart TD
   B -->|no| C["Install Stockfish and packages;<br/>keep a copy of index.json"]
   C --> D["review.py: fetch up to 200 rapid and blitz games.<br/>Reuse saved reviews; run Stockfish on new games,<br/>newest first, and stop starting games after 35 min"]
   D --> E["coach.py annotates every game;<br/>files are rewritten only where content changed"]
-  E --> F["signals.py refits the model"]
+  E --> F["signals.py refits the model;<br/>notebook.py rebuilds the opening notebook"]
   F --> G{"Anything changed?"}
   G -->|yes| H["Commit docs/ and push (rebased onto anything<br/>pushed meanwhile); GitHub Pages redeploys"]
   G -->|no| K
@@ -115,6 +120,7 @@ Chess Pro is one page with four destinations: **Review**, **Patterns**, **Openin
 - **Patterns:** an improvement plan of up to three priorities, each with how much more often you slip in that situation, a habit to build, an example and a "Practise these positions" button; progress over your latest 10, 25, 50 or 100 games; the danger-signal cards; your recurring mistakes; and folded sections for game phases, time use, monthly trends and how the model works.
 - **Your danger signals:** a small model trained on your own moves that finds the situations in which *you* make more mistakes than in similar positions, such as right after your opponent's mistake or with a piece already loose. Each comes with how much it raises your mistake chance, a likely range, a habit to build and examples. They are patterns, not proven causes.
 - **Openings:** As White and As Black tabs, your most played opening, a sortable table with games, score, a win / draw / loss bar, accuracy and the evaluation at move 10 (rows with fewer than 3 games are dimmed), and the positions where you leave theory, with small board previews.
+- **Opening notebook** (Openings, Notebook tab, with a badge that counts your costly repeated positions): what your own games say about the openings you play and meet. At the top, your biggest fixes: positions in your first 12 moves that you reached at least twice, where the move you keep choosing loses an inaccuracy or more on average by the engine's count. Each shows the position, how many games it came up in, what you played each time with its cost and results, and the engine's choice (marked when it is a book move). Below, every opening by colour, sorted so those that need work come first (three or more losses at 40% or less, or a costly position you chose three times), with your record against your score as that colour, how many of the losses were already clearly worse by move 10 and how many were lost later, how often and at what cost you were first to leave known theory, your most frequent opening slip, the variations you met, and your games. "Practise your opening fixes" opens those positions in Practice (Focus: Opening decisions). Positions match however they were reached, so a different move order counts as the same position. Every sentence is a count or an average with the number of games next to it; lines with fewer than 3 games are listed but not judged.
 - **Practice:** positions from your own mistakes where one move clearly stood out, with the board first and the side to move stated. Sessions of 5, 10 or 20 positions show progress and end with a summary. Spaced repetition (1, 3, 7, 21, 60 days) puts due positions first, and the focus menu narrows them to your danger signals. A wrong move is shown and then taken back; a right one stays, and after the engine's top move the engine's reply is played. A pawn reaching the last rank asks for queen, rook, bishop or knight, and the answer must match the whole move.
 - **Spot the danger** (in Practice): positions from your games just after your opponent moved; click every piece of yours that is loose (undefended and attacked, or attacked by a cheaper piece), or say nothing is.
 - **Board:** classic open-licensed piece sets (cburnett and Merida, see `docs/pieces/README.md`), four colour themes, sliding moves, drag and drop or click-click with legal-move dots, check highlight, right-drag arrows and right-click circles, and short synthesised move sounds. The settings button (the gear) opens a dialog with previews for the colour and the pieces, and switches for animations, sounds, coordinates and the recommended-move arrow.
@@ -153,6 +159,7 @@ docs/
 │   ├── charts.js       evaluation timeline, time chart, accuracy bars, board previews
 │   ├── patterns.js     improvement plan, progress, danger signals
 │   ├── openings.js     openings table and where you leave theory
+│   ├── notebook.js     the opening notebook tab
 │   └── practice.js     Find the move, Spot the danger, sessions and spaced repetition
 ├── vendor/           chess.js (legal moves)
 └── pieces/           piece sets
@@ -168,6 +175,7 @@ Practice progress, board settings and your Learn mode choice live in your browse
 | `docs/index.json` | `review.py` + `coach.py` | A summary of each game (for the list, patterns and openings pages) and all practice puzzles. Loaded first, about 0.5 MB. |
 | `docs/lessons.json` | `review.py` | The habit title and advice for each mistake cause. |
 | `docs/signals.json` | `signals.py` | Danger signals with ranges, examples, tagged practice positions, spot-the-danger positions, and the month-by-month history. |
+| `docs/notebook.json` | `notebook.py` | One notebook each for all games, rapid and blitz: lines (colour and opening family), repeated positions and practice drills. The same games give the same bytes. |
 | `data/book.json` | `build_book.py` | Opening positions and names, used by `coach.py`. Not served by the site. |
 
 ## Set up
@@ -196,6 +204,7 @@ pip install -r requirements.txt
 # install Stockfish (apt install stockfish, brew install stockfish) or set STOCKFISH=/path/to/stockfish
 python review.py --user BongVoyage --max-games 200 --out docs
 python signals.py --out docs
+python notebook.py --out docs
 python -m http.server -d docs 8000
 python -m unittest discover tests
 ```
@@ -231,6 +240,14 @@ Use `--pgn file.pgn` to review a local PGN file instead of fetching from Chess.c
 - Every other move gets short facts: develops, castles, captures, recaptures, attacks, defends, blocks, passed-pawn pushes, rooks on open files.
 
 `data/book.json` (opening positions from the Lichess chess-openings dataset, CC0) powers the "Book move" label and the Openings page; rebuild it with `python build_book.py`.
+
+## Opening notebook: how it works
+
+- Data: every move you made in your first 12 moves, except your first move or reply (the Openings overview covers those), keyed by the position before it without the move counters.
+- A position becomes a *spot* when you reached it at least twice. It is a **fix** when a move you chose at least twice lost 5 or more win-chance points on average (an inaccuracy or worse) and is not the engine's choice, and a **sound choice** when you chose a move at least three times that loses 2 points or less and the position belongs to that opening (at least half of the visits were in its games). The engine's choice and its book status come from the saved evaluations and `data/book.json`; no engine is run.
+- An opening is *needs work* when you lost at least 3 games and scored 40% or less, or chose a fix move at least 3 times; *works for you* with at least 4 games, a score of 65% or more and no fix; *few games* under 3 games; otherwise *fine*.
+- The loss split uses the engine's evaluation after move 10 from your side: −1.0 or worse counts as already clearly worse (an opening problem), anything else as lost later.
+- Counts are over rapid and blitz games separately and together, so a time-control filter changes the notebook. Small samples are only hints: two games are enough to make a position a spot but not to prove a habit.
 
 ## Danger signals: how the model works
 
